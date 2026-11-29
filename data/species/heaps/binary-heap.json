@@ -1,0 +1,72 @@
+{
+  "id": "binary-heap",
+  "name": "Binary heap",
+  "aliases": ["heap", "min-heap", "max-heap"],
+  "family": "heaps",
+  "nature": "concrete-structure",
+  "definition": "A complete binary tree, stored level by level in an array, in which every parent compares no worse than its two children. The minimum (min-heap) or maximum (max-heap) is therefore always at index 0.",
+  "diagnosis": "Two invariants together: the shape is complete (every level full, the last filled from the left), and each parent wins against its children. Siblings are not ordered, so it is not a search tree.",
+  "choose_when": "You repeatedly need the smallest or largest item of a changing collection and never need to look up or iterate the others in order.",
+  "analogies": [
+    {
+      "title": "Hospital triage desk",
+      "text": "Patients arrive in any order, and the desk always calls the most urgent one next. The desk does not keep the whole waiting room sorted; it only guarantees who is first.",
+      "breaks": "A triage nurse can re-rank a waiting patient at a glance; a plain binary heap cannot find an arbitrary element without scanning."
+    },
+    {
+      "title": "Knockout tournament bracket",
+      "text": "Each match winner moves up one level, so the champion at the top has beaten everyone on its path. Two players in different halves of the bracket were never compared with each other.",
+      "breaks": "A bracket is played once; a heap replays only one path of matches, from leaf to root, each time a player enters or the champion leaves."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class MinHeap {\n  private items: number[] = [];\n\n  get size(): number {\n    return this.items.length;\n  }\n\n  push(value: number): void {\n    const a = this.items;\n    a.push(value);\n    let i = a.length - 1;\n    while (i > 0) {\n      const parent = (i - 1) >> 1;\n      if (a[parent] <= a[i]) break;\n      [a[parent], a[i]] = [a[i], a[parent]];\n      i = parent;\n    }\n  }\n\n  pop(): number | undefined {\n    const a = this.items;\n    if (a.length === 0) return undefined;\n    const top = a[0];\n    const last = a.pop()!;\n    if (a.length > 0) {\n      a[0] = last;\n      let i = 0;\n      for (;;) {\n        const left = 2 * i + 1;\n        const right = left + 1;\n        let smallest = i;\n        if (left < a.length && a[left] < a[smallest]) smallest = left;\n        if (right < a.length && a[right] < a[smallest]) smallest = right;\n        if (smallest === i) break;\n        [a[smallest], a[i]] = [a[i], a[smallest]];\n        i = smallest;\n      }\n    }\n    return top;\n  }\n}",
+      "check": "const h = new MinHeap();\nfor (const v of [5, 3, 8, 1, 9, 2, 7]) h.push(v);\nconst out: number[] = [];\nwhile (h.size > 0) out.push(h.pop()!);\nif (out.join(',') !== '1,2,3,5,7,8,9') throw new Error('heap order wrong: ' + out);\nif (h.pop() !== undefined) throw new Error('empty pop should be undefined');",
+      "note": "Children of index i sit at 2i+1 and 2i+2; the parent at floor((i-1)/2). No pointers are stored."
+    },
+    {
+      "language": "python",
+      "code": "import heapq\n\n# The standard library keeps a min-heap inside a plain list.\ntasks: list[tuple[int, str]] = []\nheapq.heappush(tasks, (2, \"write tests\"))\nheapq.heappush(tasks, (1, \"fix outage\"))\nheapq.heappush(tasks, (3, \"refactor\"))\n\npriority, name = heapq.heappop(tasks)  # (1, \"fix outage\")\n\n\n# What heappush does underneath: append, then sift up.\ndef push(heap: list[int], value: int) -> None:\n    heap.append(value)\n    i = len(heap) - 1\n    while i > 0:\n        parent = (i - 1) // 2\n        if heap[parent] <= heap[i]:\n            break\n        heap[parent], heap[i] = heap[i], heap[parent]\n        i = parent",
+      "check": "assert (priority, name) == (1, \"fix outage\")\nh: list[int] = []\nfor v in [5, 3, 8, 1, 9, 2, 7]:\n    push(h, v)\nassert [heapq.heappop(h) for _ in range(7)] == [1, 2, 3, 5, 7, 8, 9]"
+    }
+  ],
+  "specimens": [
+    { "system": "Python", "where": "The heapq module implements a binary min-heap on a list; queue.PriorityQueue and asyncio's timer scheduling are built on it." },
+    { "system": "Go", "where": "container/heap provides sift-up and sift-down over any type implementing heap.Interface; the runtime used a 4-ary variant for timers." },
+    { "system": "Java", "where": "java.util.PriorityQueue is a binary heap in an Object[] array." }
+  ],
+  "primitives": [
+    { "id": "dynamic-array", "role": "Holds the tree level by level; index arithmetic replaces child and parent pointers." },
+    { "term": "comparison", "role": "A total order on elements decides which of parent and child moves up." }
+  ],
+  "operations": [
+    { "name": "peek (min or max)", "time": "O(1)" },
+    { "name": "push", "time": "O(log n)", "note": "Sift up along one root path; O(1) on average for random input." },
+    { "name": "pop (extract min or max)", "time": "O(log n)", "note": "Move the last leaf to the root, sift down." },
+    { "name": "build from n items (heapify)", "time": "O(n)", "note": "Sift down from the last parent to the root; cheaper than n pushes." },
+    { "name": "search for a value", "time": "O(n)" }
+  ],
+  "space": "O(n), with no per-node overhead",
+  "advantages": [
+    "No pointers: the tree is implicit in array indices, so it is compact and cache-friendly.",
+    "Always balanced by construction, so the O(log n) bound is a worst case, not an average.",
+    "Building from an existing array takes O(n) and can be done in place."
+  ],
+  "disadvantages": [
+    "Finding or removing an arbitrary element costs O(n) unless a separate index from element to position is maintained.",
+    "Merging two heaps costs O(n); binomial and Fibonacci heaps merge faster.",
+    "Not stable: items with equal priority come out in no guaranteed order unless a sequence number is added to the key.",
+    "Iterating in sorted order destroys the heap (it is heapsort)."
+  ],
+  "often_used_with": [
+    { "id": "dijkstra", "why": "The frontier of unvisited vertices is a min-heap keyed by tentative distance." },
+    { "id": "heapsort", "why": "Heapsort is build-heap followed by n pops, done inside the input array." },
+    { "id": "a-star", "why": "The open set is a min-heap keyed by cost so far plus heuristic." }
+  ],
+  "confused_with": [
+    { "id": "priority-queue", "difference": "Priority queue is the contract (insert, take the best). A binary heap is one layout that fulfils it; a sorted list or a Fibonacci heap fulfil it too." },
+    { "id": "binary-search-tree", "difference": "A search tree orders left against right, so it supports lookup and sorted traversal. A heap orders only parent against child, so it supports neither." }
+  ]
+}

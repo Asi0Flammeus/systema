@@ -1,0 +1,356 @@
+{
+  "version": 1,
+  "ranks": ["kingdom", "class", "family"],
+  "kingdoms": [
+    {
+      "id": "data",
+      "rank": "kingdom",
+      "name": "Data",
+      "character": "What travels on an edge: a way of holding values in memory or on disk so that some operations become cheap. Data is at rest: it has a shape and invariants, and it does nothing until code touches it. Three levels run through the kingdom: a primitive type (an atom, a fixed pattern of bits), an abstract type (a contract: operations and their meaning), and a concrete structure (a layout that fulfils a contract).",
+      "children": [
+        {
+          "id": "atoms",
+          "rank": "class",
+          "name": "Atoms",
+          "character": "Primitive types: a fixed, small number of bits that the machine or the language handles as one indivisible value. Everything else in the kingdom is built from these.",
+          "children": [
+            {
+              "id": "numeric-atoms",
+              "rank": "family",
+              "name": "Numeric atoms",
+              "character": "The bits are read as a number. Species differ by width, by whether one bit carries the sign, and by whether the binary point is fixed or floats.",
+              "species": ["bit", "byte", "unsigned-integer", "signed-integer", "float32", "float64"]
+            },
+            {
+              "id": "symbolic-atoms",
+              "rank": "family",
+              "name": "Symbolic atoms",
+              "character": "The bits are an integer, but the integer only names something else through a table: a truth value, a character, one alternative of a type.",
+              "species": ["boolean", "code-unit", "code-point", "enum-tag"]
+            },
+            {
+              "id": "reference-atoms",
+              "rank": "family",
+              "name": "Reference atoms",
+              "character": "The value says where something is, or that nothing is there, rather than what it is.",
+              "species": ["pointer", "null", "unit"]
+            }
+          ]
+        },
+        {
+          "id": "sequences",
+          "rank": "class",
+          "name": "Sequences",
+          "character": "Elements stand in a line. Each has a predecessor and a successor, and position is how you address it.",
+          "children": [
+            {
+              "id": "contiguous-sequences",
+              "rank": "family",
+              "name": "Contiguous sequences",
+              "character": "One unbroken block of memory. The address of element i is computed by arithmetic, so reading by index costs O(1) and the cache is used well.",
+              "species": ["array", "dynamic-array", "string", "bit-array", "matrix", "ring-buffer"]
+            },
+            {
+              "id": "linked-sequences",
+              "rank": "family",
+              "name": "Linked sequences",
+              "character": "Nodes live anywhere in memory and each holds a reference to its neighbour. Reaching element i means walking, but inserting next to a known node costs O(1).",
+              "species": ["singly-linked-list", "doubly-linked-list", "skip-list", "cons-list"]
+            },
+            {
+              "id": "access-disciplines",
+              "rank": "family",
+              "name": "Sequence contracts",
+              "character": "Abstract types for ordered collections: they fix which positions you may read, insert at or remove from, and say nothing about representation.",
+              "species": ["list", "stack", "queue", "deque", "priority-queue"]
+            }
+          ]
+        },
+        {
+          "id": "associations",
+          "rank": "class",
+          "name": "Associations",
+          "character": "Elements are found by key, not by position. The question asked is 'is k here, and what goes with it?'",
+          "children": [
+            {
+              "id": "container-contracts",
+              "rank": "family",
+              "name": "Container contracts",
+              "character": "Abstract types for keyed collections: they fix the operations and their meaning, and leave the representation to a hash table or a tree.",
+              "species": ["set", "map", "multiset", "ordered-map"]
+            },
+            {
+              "id": "hash-tables",
+              "rank": "family",
+              "name": "Hash structures",
+              "character": "A hash function turns the key into a position, so lookup does not depend on how many keys are stored. Order among keys is lost.",
+              "species": ["chained-hash-table", "open-addressing-hash-table", "consistent-hash-ring", "lru-cache"]
+            }
+          ]
+        },
+        {
+          "id": "trees",
+          "rank": "class",
+          "name": "Trees",
+          "character": "Every element except the root has exactly one parent. There is one path between any two nodes and no cycle.",
+          "children": [
+            {
+              "id": "search-trees",
+              "rank": "family",
+              "name": "Search trees",
+              "character": "Keys are kept in sorted order across the whole tree, so lookup discards a subtree at every step and in-order traversal yields sorted output.",
+              "species": ["binary-search-tree", "avl-tree", "red-black-tree", "b-tree", "b-plus-tree"]
+            },
+            {
+              "id": "heaps",
+              "rank": "family",
+              "name": "Heaps",
+              "character": "Only the parent-child order is kept (a parent never loses to its children). Siblings are unordered, so the extreme element is at the root but search is not supported.",
+              "species": ["binary-heap", "binomial-heap", "fibonacci-heap"]
+            },
+            {
+              "id": "string-indexes",
+              "rank": "family",
+              "name": "String indexes",
+              "character": "The key is a string and the structure branches on its characters, so lookup cost depends on key length, not on how many keys are stored.",
+              "species": ["trie", "radix-tree", "suffix-array"]
+            },
+            {
+              "id": "range-and-spatial-trees",
+              "rank": "family",
+              "name": "Range and spatial trees",
+              "character": "Each node summarises or bounds a region (an index range, an interval, a rectangle), so a query over a region visits few nodes.",
+              "species": ["segment-tree", "fenwick-tree", "interval-tree", "quadtree", "k-d-tree"]
+            },
+            {
+              "id": "content-trees",
+              "rank": "family",
+              "name": "Content trees",
+              "character": "The tree is the value itself, not an index over it: the leaves hold the pieces and the shape encodes how they combine.",
+              "species": ["rope", "merkle-tree", "hash-array-mapped-trie", "abstract-syntax-tree"]
+            }
+          ]
+        },
+        {
+          "id": "graphs",
+          "rank": "class",
+          "name": "Graphs",
+          "character": "Elements are joined by arbitrary pairwise links. A node may have many parents and paths may loop.",
+          "children": [
+            {
+              "id": "graph-kinds",
+              "rank": "family",
+              "name": "Graph kinds",
+              "character": "A graph named by the constraint its edges obey (no cycle, disjoint components, labelled transitions) rather than by how it is stored.",
+              "species": ["graph", "directed-acyclic-graph", "disjoint-set", "finite-state-machine"]
+            },
+            {
+              "id": "graph-representations",
+              "rank": "family",
+              "name": "Graph representations",
+              "character": "A concrete layout of vertices and edges in memory. The choice decides whether 'neighbours of v' or 'is there an edge u-v' is the cheap question.",
+              "species": ["adjacency-list", "adjacency-matrix", "edge-list"]
+            }
+          ]
+        },
+        {
+          "id": "sketches",
+          "rank": "class",
+          "name": "Sketches",
+          "character": "A lossy summary of a set or stream: fixed small memory, answers with a bounded error instead of an exact value.",
+          "children": [
+            {
+              "id": "probabilistic-summaries",
+              "rank": "family",
+              "name": "Probabilistic summaries",
+              "character": "Hash functions scatter each item over a small table of bits or counters; the answer is an estimate whose error rate is chosen at sizing time.",
+              "species": ["bloom-filter", "cuckoo-filter", "count-min-sketch", "hyperloglog"]
+            }
+          ]
+        },
+        {
+          "id": "value-shapes",
+          "rank": "class",
+          "name": "Value shapes",
+          "character": "The form of a single value, as the type system sees it: which fields exist together and which alternatives exclude each other.",
+          "children": [
+            {
+              "id": "product-types",
+              "rank": "family",
+              "name": "Product types",
+              "character": "A value holds all of its parts at once (this AND that). The number of possible values is the product of the parts.",
+              "species": ["tuple", "record", "branded-type"]
+            },
+            {
+              "id": "sum-types",
+              "rank": "family",
+              "name": "Sum types",
+              "character": "A value is exactly one of several alternatives (this OR that). The number of possible values is the sum of the alternatives.",
+              "species": ["enum", "tagged-union", "option", "result"]
+            }
+          ]
+        },
+        {
+          "id": "histories",
+          "rank": "class",
+          "name": "Histories",
+          "character": "Time is part of the structure: entries are added, never rewritten in place, and the current state is derived from what was recorded.",
+          "children": [
+            {
+              "id": "logs",
+              "rank": "family",
+              "name": "Logs",
+              "character": "A totally ordered record of writes on one node. New entries go at the end; the past is immutable.",
+              "species": ["append-only-log", "write-ahead-log", "lsm-tree"]
+            },
+            {
+              "id": "convergent-types",
+              "rank": "family",
+              "name": "Convergent types",
+              "character": "State held on several nodes that can be merged in any order and still agree, because the merge is commutative, associative and idempotent.",
+              "species": ["vector-clock", "g-counter", "lww-register"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "code",
+      "rank": "kingdom",
+      "name": "Code",
+      "character": "What transforms: the inside of a node. Code is in motion: it has steps, a cost, and a point where it ends or hands over. Two levels are populated here: patterns (named arrangements and techniques that recur inside code) and algorithms (finite recipes with a defined input, output and cost). Two more, node and graph, are still provisional.",
+      "children": [
+        {
+          "id": "algorithms",
+          "rank": "class",
+          "name": "Algorithms",
+          "character": "A finite recipe with a defined input, a defined output and a measurable cost. Two correct implementations give the same answer.",
+          "children": [
+            {
+              "id": "sorting",
+              "rank": "family",
+              "name": "Sorting",
+              "character": "Rearranges a sequence into order. Species differ by how they compare or bucket, whether equal elements keep their order (stability), and extra memory.",
+              "species": ["insertion-sort", "merge-sort", "quicksort", "heapsort", "counting-sort", "timsort"]
+            },
+            {
+              "id": "searching-and-selection",
+              "rank": "family",
+              "name": "Searching and selection",
+              "character": "Finds one element in a sequence, by value or by rank, without necessarily ordering the rest.",
+              "species": ["linear-search", "binary-search", "quickselect"]
+            },
+            {
+              "id": "graph-algorithms",
+              "rank": "family",
+              "name": "Graph algorithms",
+              "character": "Walks the edges of a graph to visit, order, connect or measure distance between its vertices.",
+              "species": ["breadth-first-search", "depth-first-search", "topological-sort", "dijkstra", "bellman-ford", "a-star", "kruskal"]
+            },
+            {
+              "id": "string-algorithms",
+              "rank": "family",
+              "name": "String algorithms",
+              "character": "Compares or locates sequences of characters, exploiting what a failed comparison already revealed.",
+              "species": ["knuth-morris-pratt", "rabin-karp", "levenshtein-distance"]
+            },
+            {
+              "id": "randomized-algorithms",
+              "rank": "family",
+              "name": "Randomized algorithms",
+              "character": "Uses random choices as part of the recipe, with a correctness or uniformity guarantee stated in probability.",
+              "species": ["fisher-yates-shuffle", "reservoir-sampling"]
+            }
+          ]
+        },
+        {
+          "id": "strategies",
+          "rank": "class",
+          "name": "Strategies",
+          "character": "A way of attacking a family of problems, not a recipe for one. Naming the strategy tells you the shape of the solution before any code exists.",
+          "children": [
+            {
+              "id": "design-strategies",
+              "rank": "family",
+              "name": "Design strategies",
+              "character": "How a problem is broken into subproblems and how their answers are combined or chosen.",
+              "species": ["recursion", "divide-and-conquer", "dynamic-programming", "memoization", "greedy", "backtracking"]
+            },
+            {
+              "id": "scanning-techniques",
+              "rank": "family",
+              "name": "Scanning techniques",
+              "character": "One pass over a sequence that carries a small running state instead of recomputing from scratch at each position.",
+              "species": ["two-pointers", "sliding-window", "prefix-sum"]
+            }
+          ]
+        },
+        {
+          "id": "design-patterns",
+          "rank": "class",
+          "name": "Design patterns",
+          "character": "A named arrangement of objects and their responsibilities that solves a recurring design problem. The 23 species here are the Gang of Four catalogue (Gamma, Helm, Johnson, Vlissides, 1994).",
+          "children": [
+            {
+              "id": "creational-patterns",
+              "rank": "family",
+              "name": "Creational patterns",
+              "character": "Decides who creates an object and how, so the code that uses it does not name its concrete class.",
+              "species": ["factory-method", "abstract-factory", "builder", "prototype", "singleton"]
+            },
+            {
+              "id": "structural-patterns",
+              "rank": "family",
+              "name": "Structural patterns",
+              "character": "Composes objects into larger wholes by wrapping, sharing or nesting them, while keeping interfaces small.",
+              "species": ["adapter", "bridge", "composite", "decorator", "facade", "flyweight", "proxy"]
+            },
+            {
+              "id": "behavioural-patterns",
+              "rank": "family",
+              "name": "Behavioural patterns",
+              "character": "Distributes responsibility and communication between objects at run time: who decides, who is told, who carries the algorithm.",
+              "species": ["chain-of-responsibility", "command", "interpreter", "iterator", "mediator", "memento", "observer", "state-pattern", "strategy", "template-method", "visitor"]
+            }
+          ]
+        },
+        {
+          "id": "flow",
+          "rank": "class",
+          "name": "Flow concepts",
+          "character": "How work moves through a running system: in what order, on which worker, with what happens when a step fails or repeats.",
+          "children": [
+            {
+              "id": "dataflow-shapes",
+              "rank": "family",
+              "name": "Dataflow shapes",
+              "character": "The path a value takes through stages of code, and who drives it: the producer pushing or the consumer pulling.",
+              "species": ["pipeline", "map-filter-reduce", "generator", "event-loop", "middleware"]
+            },
+            {
+              "id": "concurrency-primitives",
+              "rank": "family",
+              "name": "Concurrency concepts",
+              "character": "Coordinates several things happening at once: who may touch shared state, who waits for whom, how results come back.",
+              "species": ["mutex", "promise", "producer-consumer", "worker-pool", "actor-model", "publish-subscribe"]
+            },
+            {
+              "id": "resilience-patterns",
+              "rank": "family",
+              "name": "Resilience patterns",
+              "character": "Keeps a flow correct when a step is slow, fails, or runs twice.",
+              "species": ["retry-with-backoff", "circuit-breaker", "idempotency-key", "token-bucket", "debounce"]
+            },
+            {
+              "id": "state-and-storage-patterns",
+              "rank": "family",
+              "name": "State and storage patterns",
+              "character": "Decides where state lives and through which seam the rest of the code reaches it.",
+              "species": ["repository", "dependency-injection", "cache-aside", "event-sourcing"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

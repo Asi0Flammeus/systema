@@ -1,0 +1,83 @@
+{
+  "id": "float32",
+  "name": "32-bit float",
+  "aliases": ["single precision", "binary32", "float", "f32"],
+  "family": "numeric-atoms",
+  "nature": "primitive-type",
+  "definition": "A 32-bit IEEE 754 binary floating-point number: one sign bit, an 8-bit biased exponent and a 23-bit fraction, encoding sign x 1.fraction x 2^(exponent - 127). It represents about 7 significant decimal digits over a range of roughly 1e-45 to 3.4e38, plus signed zero, two infinities and NaN.",
+  "diagnosis": "The binary point floats: the exponent field moves it, so the gap between two neighbouring values grows with their magnitude. Integers above 2^24 can no longer all be represented.",
+  "choose_when": "You store or compute many real-valued measurements where 7 digits are enough and memory or throughput matters (graphics, audio samples, machine-learning weights).",
+  "analogies": [
+    {
+      "title": "Scientific notation on a small calculator",
+      "text": "The display shows a fixed number of digits and a separate power of ten: 6.02 x 10^23. The digits are the fraction, the power is the exponent, and the same display handles atoms and galaxies.",
+      "breaks": "The calculator works in base 10, so it stores 0.1 exactly; a binary float cannot, because 0.1 has no finite expansion in base 2."
+    },
+    {
+      "title": "A ruler whose marks spread out",
+      "text": "Near zero the marks are packed tightly; each time the value doubles, the spacing between marks doubles too. Any measurement snaps to the nearest mark, so the absolute error grows with the size of the number while the relative error stays about the same.",
+      "breaks": "A real ruler has no marks for infinity or for 'not a number'; a float reserves bit patterns for both."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// JavaScript numbers are 64-bit floats. Float32Array stores 32-bit ones,\n// and Math.fround rounds a number to the nearest float32.\nfunction float32Bits(value: number): string {\n  const view = new DataView(new ArrayBuffer(4));\n  view.setFloat32(0, value); // big-endian: sign bit first\n  const bits = view.getUint32(0).toString(2).padStart(32, \"0\");\n  return `${bits[0]} ${bits.slice(1, 9)} ${bits.slice(9)}`;\n}\n\nfunction decode(bits: string): number {\n  const [sign, exponent, fraction] = bits.split(\" \");\n  const e = parseInt(exponent, 2);\n  const f = parseInt(fraction, 2) / 2 ** 23;\n  const magnitude = e === 0\n    ? f * 2 ** -126 // subnormal: no implicit leading 1\n    : (1 + f) * 2 ** (e - 127);\n  return sign === \"1\" ? -magnitude : magnitude;\n}\n\nconst tenth = Math.fround(0.1); // 0.10000000149011612\nconst lost = Math.fround(16_777_217); // 16777216: 2^24 + 1 does not fit",
+      "check": "if (float32Bits(-6.25) !== '1 10000001 10010000000000000000000') throw new Error(float32Bits(-6.25));\nif (decode('1 10000001 10010000000000000000000') !== -6.25) throw new Error('decode');\nif (decode(float32Bits(0.1)) !== tenth) throw new Error('round trip');\nif (tenth === 0.1) throw new Error('0.1 should not be exact');\nif (lost !== 16777216) throw new Error('2^24+1');",
+      "note": "-6.25 is -1.5625 x 2^2: sign 1, exponent 2 + 127 = 129, fraction 0.5625 = 0.1001 in binary."
+    },
+    {
+      "language": "python",
+      "code": "import struct\n\n# Python's float is 64-bit. struct packs a value into the 4 bytes\n# of a float32, rounding to the nearest representable value.\ndef float32_bits(value: float) -> str:\n    (raw,) = struct.unpack(\">I\", struct.pack(\">f\", value))\n    bits = f\"{raw:032b}\"\n    return f\"{bits[0]} {bits[1:9]} {bits[9:]}\"\n\n\ndef to_float32(value: float) -> float:\n    return struct.unpack(\">f\", struct.pack(\">f\", value))[0]\n\n\ntenth = to_float32(0.1)        # 0.10000000149011612\nlost = to_float32(16_777_217)  # 16777216.0\nnot_equal = 0.1 + 0.2 != 0.3   # True, in float64 as well",
+      "check": "assert float32_bits(-6.25) == \"1 10000001 10010000000000000000000\"\nassert tenth != 0.1 and abs(tenth - 0.1) < 1e-8\nassert lost == 16777216.0\nassert not_equal\nassert float32_bits(float(\"inf\")) == \"0 11111111 00000000000000000000000\""
+    }
+  ],
+  "specimens": [
+    { "system": "IEEE 754", "where": "Defined as the binary32 interchange format in IEEE 754-1985 and its 2008 and 2019 revisions." },
+    { "system": "GPUs", "where": "The default numeric type of shader languages (float in GLSL and HLSL) and of vertex and texture data." },
+    { "system": "NumPy and PyTorch", "where": "numpy.float32 and torch.float32; PyTorch tensors default to it because it halves memory against float64." },
+    { "system": "WebAssembly", "where": "f32 is one of the four core value types, next to i32, i64 and f64." }
+  ],
+  "primitives": [
+    { "id": "bit", "role": "32 of them, split into three fields." },
+    { "id": "unsigned-integer", "role": "The exponent and fraction fields are each read as an unsigned integer before the formula is applied." }
+  ],
+  "operations": [
+    { "name": "add, subtract, multiply, divide", "time": "O(1)", "note": "One hardware instruction; the result is rounded to the nearest representable value." },
+    { "name": "compare", "time": "O(1)", "note": "NaN compares unequal to everything, itself included." }
+  ],
+  "space": "4 bytes",
+  "bit_layout": {
+    "width_bits": 32,
+    "width_note": "The same three-field scheme at 64 bits is float64 (1, 11, 52) and at 16 bits is half precision (1, 5, 10).",
+    "fields": [
+      { "name": "sign", "bits": 1, "meaning": "0 for positive, 1 for negative. Zero has both signs." },
+      { "name": "exponent", "bits": 8, "meaning": "Power of two plus a bias of 127. All zeros marks zero and subnormals, all ones marks infinity and NaN." },
+      { "name": "fraction", "bits": 23, "meaning": "The digits after the binary point of 1.fraction; the leading 1 is implicit and not stored." }
+    ],
+    "example": {
+      "value": "-6.25",
+      "bits": "1 10000001 10010000000000000000000",
+      "note": "-6.25 = -1.5625 x 2^2. Exponent field 2 + 127 = 129; fraction 0.5625 = binary 0.1001."
+    }
+  },
+  "advantages": [
+    "Half the memory and memory bandwidth of float64, so twice as many values fit in a cache line or a SIMD register.",
+    "Huge dynamic range (about 1e-45 to 3.4e38) at constant relative precision.",
+    "Hardware support everywhere, with identical results across conforming machines for the basic operations."
+  ],
+  "disadvantages": [
+    "Only about 7 significant decimal digits: adding a small number to a large one can change nothing at all.",
+    "Most decimal fractions (0.1, 0.2) are not representable, so it must not hold money.",
+    "Addition is not associative: (a + b) + c can differ from a + (b + c), and errors accumulate over long sums.",
+    "Cannot represent every integer above 2^24 = 16 777 216, so it is unsafe as an identifier or a counter."
+  ],
+  "often_used_with": [
+    { "id": "array", "why": "Almost always stored in bulk as a contiguous typed array (Float32Array, a tensor), which is where the memory saving counts." },
+    { "id": "matrix", "why": "Transformation matrices and neural-network weight matrices are grids of float32." }
+  ],
+  "confused_with": [
+    { "id": "float64", "difference": "Same scheme with 11 exponent bits and 52 fraction bits: about 16 digits instead of 7. 'float' means float32 in C, Java and Rust's f32, but float64 in Python and JavaScript." },
+    { "id": "signed-integer", "difference": "An integer spaces its values evenly (every whole number in range) and is exact; a float spaces them by magnitude and rounds." }
+  ]
+}

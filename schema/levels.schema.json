@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "levels.schema.json",
+  "title": "Levels",
+  "description": "The ordered chain of levels, stored at data/levels.json, from the smallest part to the largest whole. See docs/DATA-MODEL.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "principle", "levels"],
+  "properties": {
+    "version": { "type": "integer" },
+    "principle": { "type": "string", "minLength": 20, "maxLength": 300 },
+    "levels": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kingdom", "name", "plural", "status", "definition", "made_of"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z]+$" },
+          "kingdom": { "type": "string", "pattern": "^[a-z]+$", "description": "Id of the kingdom in data/taxonomy.json whose species may carry this level." },
+          "name": { "type": "string", "minLength": 2, "maxLength": 30 },
+          "plural": { "type": "string", "minLength": 2, "maxLength": 40 },
+          "status": { "enum": ["populated", "provisional"], "description": "provisional: the definition is not settled and no species may carry this level." },
+          "definition": { "type": "string", "minLength": 30, "maxLength": 320 },
+          "made_of": { "type": "string", "minLength": 10, "maxLength": 160, "description": "How this level is a whole made of the level below." },
+          "example": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "description": "Id of one species of this level, used to thread an example through the chain." },
+          "open_question": { "type": "string", "minLength": 30, "maxLength": 600 },
+          "describe_by": { "type": "array", "items": { "type": "string", "minLength": 2 } },
+          "recursion": { "type": "string", "minLength": 20, "maxLength": 240 },
+          "provisional_kinds": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "name", "summary"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^[a-z]+$" },
+                "name": { "type": "string", "minLength": 2, "maxLength": 30 },
+                "summary": { "type": "string", "minLength": 20, "maxLength": 240 },
+                "file_suffix": { "type": "string", "maxLength": 20 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "title": "Systema",
+  "description": "A registry of data structures, algorithms and code patterns, classified like living species, from the bit to the graph.",
+  "tabs": {
+    "chain": "Chain",
+    "data": "Data",
+    "code": "Code"
+  }
+}

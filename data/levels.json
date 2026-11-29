@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "principle": "Each level is a whole made of the level below it and a part of the level above it. The chain is read from the smallest part to the largest whole.",
+  "levels": [
+    {
+      "id": "primitive",
+      "kingdom": "data",
+      "name": "Primitive",
+      "plural": "Primitive types",
+      "status": "populated",
+      "definition": "An atom: a fixed, small pattern of bits that the machine or the language handles as one indivisible value.",
+      "made_of": "Bits. Nothing in the registry lies below.",
+      "example": "byte"
+    },
+    {
+      "id": "abstract",
+      "kingdom": "data",
+      "name": "Abstract",
+      "plural": "Abstract types",
+      "status": "populated",
+      "definition": "A contract: a set of operations and what they mean, with no commitment to how the values are laid out.",
+      "made_of": "Says which primitives it holds and what you may do with them.",
+      "example": "priority-queue"
+    },
+    {
+      "id": "concrete",
+      "kingdom": "data",
+      "name": "Concrete",
+      "plural": "Concrete structures",
+      "status": "populated",
+      "definition": "A layout: a specific arrangement of primitives in memory or on disk that fulfils one or more contracts at a known cost.",
+      "made_of": "Arranges primitives so that a contract's operations become cheap.",
+      "example": "binary-heap"
+    },
+    {
+      "id": "pattern",
+      "kingdom": "code",
+      "name": "Pattern",
+      "plural": "Patterns",
+      "status": "populated",
+      "definition": "A named arrangement of code that recurs: a design pattern, a technique, a shape of flow. It says how the pieces relate, not what answer comes out.",
+      "made_of": "Arranges code around data structures and their contracts.",
+      "example": "iterator"
+    },
+    {
+      "id": "algorithm",
+      "kingdom": "code",
+      "name": "Algorithm",
+      "plural": "Algorithms",
+      "status": "populated",
+      "definition": "A finite recipe with a defined input, a defined output and a measurable cost. Two correct implementations give the same answer.",
+      "made_of": "Combines patterns and data structures into one recipe.",
+      "example": "dijkstra"
+    },
+    {
+      "id": "node",
+      "kingdom": "code",
+      "name": "Node",
+      "plural": "Nodes",
+      "status": "provisional",
+      "definition": "One step of a dataflow graph: a verb that transforms a typed input into a typed output. Its inside is code; its outside is two edges.",
+      "made_of": "Wraps algorithms behind one typed input and one typed output.",
+      "open_question": "What exactly is a node kind? The five kinds below are a working draft that sorts nodes by who or what does the work. Before this level is populated, it has to be settled whether that is the right diagnostic character, or whether nodes should be classed by their verb (enrich, filter, convert, validate, send), by their cost, or by their input and output types.",
+      "describe_by": ["input type", "output type", "verb", "node kind", "internal working"],
+      "provisional_kinds": [
+        { "id": "script", "name": "Script", "summary": "Deterministic code. Same input, same output, near zero cost per item.", "file_suffix": ".script.ts" },
+        { "id": "judge", "name": "Typed judgment", "summary": "A bounded decision made by a language model, with a declared output type.", "file_suffix": ".judge.ts" },
+        { "id": "agent", "name": "Agent", "summary": "A background agent session. Used only where writing or open judgment cannot be scripted. The costliest kind: keep them few.", "file_suffix": ".agent.ts" },
+        { "id": "human", "name": "Human", "summary": "A validation by a person. The flow waits for them." },
+        { "id": "orchestrator", "name": "Orchestrator", "summary": "An action by the one long-lived process that carries the context of the whole system." }
+      ]
+    },
+    {
+      "id": "graph",
+      "kingdom": "code",
+      "name": "Graph",
+      "plural": "Graphs",
+      "status": "provisional",
+      "definition": "A directed graph of nodes joined by typed edges, with one stated objective, a starting point and an end point. Each edge carries one data type; each node transforms what comes in.",
+      "made_of": "Joins nodes by edges, and each edge carries data.",
+      "recursion": "A graph can itself be one node of a bigger graph, so the chain closes on itself at the top."
+    }
+  ]
+}

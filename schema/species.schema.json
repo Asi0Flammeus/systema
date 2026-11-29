@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "species.schema.json",
+  "title": "Species",
+  "description": "One entry of the registry. Stored at data/species/<family>/<id>.json. See docs/DATA-MODEL.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id", "name", "aliases", "family", "definition", "diagnosis", "choose_when",
+    "analogies", "implementations", "specimens", "primitives", "operations",
+    "advantages", "disadvantages", "often_used_with", "confused_with"
+  ],
+  "properties": {
+    "id": { "$ref": "#/$defs/slug", "description": "Unique across the whole registry. Equals the file name without .json." },
+    "name": { "type": "string", "minLength": 2, "maxLength": 60, "description": "The one canonical name, sentence case." },
+    "aliases": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 60 },
+      "description": "Other names people use for exactly this species (may be empty). A name that means a neighbour goes in confused_with, not here."
+    },
+    "family": { "$ref": "#/$defs/slug", "description": "Id of the family taxon in data/taxonomy.json. Equals the directory name." },
+    "level": {
+      "enum": ["primitive", "abstract", "concrete", "pattern", "algorithm"],
+      "description": "Position in the chain primitive > abstract > concrete > pattern > algorithm > node > graph (data/levels.json). Data kingdom: primitive (an atom: a fixed pattern of bits handled as one value; only in the atoms class, and requires bit_layout), abstract (a contract: operations and their meaning, no representation), concrete (a layout that fulfils a contract). Code kingdom: pattern (a named arrangement of code, a technique, a shape of flow), algorithm (a recipe with input, output, cost)."
+    },
+    "nature": {
+      "enum": ["primitive-type", "abstract-type", "concrete-structure", "algorithm", "technique", "pattern"],
+      "description": "Drafts only. The older name of level; scripts/migrate-level.ts rewrites it into level (technique becomes level pattern with the tag technique). A species must carry level or nature."
+    },
+    "tags": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/slug" },
+      "description": "Free sub-tags, lower-case slugs (gof, technique, resilience, probabilistic). Searchable; no fixed list."
+    },
+    "definition": { "type": "string", "minLength": 60, "maxLength": 600, "description": "What it is, precise enough to settle a naming dispute. 1 to 3 sentences." },
+    "diagnosis": { "type": "string", "minLength": 30, "maxLength": 320, "description": "The one property that makes it this species and not a neighbour (for a structure, usually its invariant)." },
+    "choose_when": { "type": "string", "minLength": 30, "maxLength": 320, "description": "One sentence: the situation in which this is the right pick." },
+    "analogies": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "text"],
+        "properties": {
+          "title": { "type": "string", "minLength": 3, "maxLength": 60 },
+          "text": { "type": "string", "minLength": 40, "maxLength": 420, "description": "Maps the parts of the real-world thing onto the parts of the concept." },
+          "breaks": { "type": "string", "minLength": 10, "maxLength": 240, "description": "Where the analogy stops being true." }
+        }
+      }
+    },
+    "implementations": {
+      "type": "array",
+      "minItems": 2,
+      "description": "Must contain at least one typescript and one python entry.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["language", "code", "check"],
+        "properties": {
+          "language": { "enum": ["typescript", "python"] },
+          "code": { "type": "string", "minLength": 40, "maxLength": 2600, "description": "Shown on the card. Self-contained, no imports outside the standard library, at most about 45 lines, lines at most 78 characters." },
+          "check": { "type": "string", "minLength": 10, "maxLength": 1200, "description": "Not shown. Appended to code and executed by scripts/check-snippets.ts; must throw (TypeScript) or raise (Python) if the code misbehaves." },
+          "note": { "type": "string", "maxLength": 240 }
+        }
+      }
+    },
+    "specimens": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "description": "Where it lives in well-known systems.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["system", "where"],
+        "properties": {
+          "system": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "where": { "type": "string", "minLength": 15, "maxLength": 320 }
+        }
+      }
+    },
+    "primitives": {
+      "type": "array",
+      "description": "What it is built from. Either a link to a lower species ({id, role}) or a named non-registry primitive ({term, role}). Empty only for root species.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "role"],
+            "properties": {
+              "id": { "$ref": "#/$defs/slug" },
+              "role": { "type": "string", "minLength": 5, "maxLength": 200 }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["term", "role"],
+            "properties": {
+              "term": { "type": "string", "minLength": 2, "maxLength": 60 },
+              "role": { "type": "string", "minLength": 5, "maxLength": 200 }
+            }
+          }
+        ]
+      }
+    },
+    "operations": {
+      "type": "array",
+      "description": "Core operations with their cost. May be empty for patterns where complexity does not apply.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "time"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+          "time": { "type": "string", "minLength": 1, "maxLength": 60, "description": "For example O(log n). State average and worst if they differ, in note." },
+          "space": { "type": "string", "minLength": 1, "maxLength": 60, "description": "Extra space used by the operation." },
+          "note": { "type": "string", "maxLength": 200 }
+        }
+      }
+    },
+    "space": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Space of the whole structure or algorithm, for example O(n)." },
+    "bit_layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width_bits", "fields", "example"],
+      "description": "Primitive types only (required there). How the bits of one value are laid out, most significant field first.",
+      "properties": {
+        "width_bits": { "type": "integer", "description": "Width of the representative form drawn here. 0 for a type that carries no information." },
+        "width_note": { "type": "string", "minLength": 10, "maxLength": 240, "description": "Other widths the species comes in, or what fixes the width." },
+        "fields": {
+          "type": "array",
+          "description": "Bit fields from the most significant bit to the least. Their bits must add up to width_bits.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "bits", "meaning"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 30 },
+              "bits": { "type": "integer" },
+              "meaning": { "type": "string", "minLength": 5, "maxLength": 200 }
+            }
+          }
+        },
+        "example": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "bits"],
+          "description": "One value and its exact bit pattern, fields separated by a space, most significant bit first.",
+          "properties": {
+            "value": { "type": "string", "minLength": 1, "maxLength": 60 },
+            "bits": { "type": "string", "pattern": "^[01 ]*$", "maxLength": 90 },
+            "note": { "type": "string", "maxLength": 240 }
+          }
+        }
+      }
+    },
+    "advantages": { "$ref": "#/$defs/points" },
+    "disadvantages": { "$ref": "#/$defs/points" },
+    "often_used_with": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "why"],
+        "properties": {
+          "id": { "$ref": "#/$defs/slug" },
+          "why": { "type": "string", "minLength": 10, "maxLength": 240 }
+        }
+      }
+    },
+    "confused_with": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "difference"],
+        "properties": {
+          "id": { "$ref": "#/$defs/slug" },
+          "difference": { "type": "string", "minLength": 20, "maxLength": 320, "description": "The sentence that settles the dispute." }
+        }
+      }
+    },
+    "doubt": { "type": "string", "minLength": 10, "maxLength": 400, "description": "Set by the author when a claim on this card could not be verified. Surfaces as [UNVERIFIED]." }
+  },
+  "$defs": {
+    "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 48 },
+    "points": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "items": { "type": "string", "minLength": 15, "maxLength": 260 }
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "taxonomy.schema.json",
+  "title": "Taxonomy",
+  "description": "The classification tree, stored at data/taxonomy.json. See docs/DATA-MODEL.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "ranks", "kingdoms"],
+  "properties": {
+    "version": { "type": "integer" },
+    "ranks": {
+      "type": "array",
+      "minItems": 2,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Rank names from highest to lowest, above species. A taxon's rank must come after its parent's in this list, so a rank (for example order) can be inserted later without touching species files."
+    },
+    "kingdoms": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/taxon" }
+    }
+  },
+  "$defs": {
+    "slug": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 48 },
+    "taxon": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rank", "name", "character"],
+      "properties": {
+        "id": { "$ref": "#/$defs/slug", "description": "Unique among taxa and species alike." },
+        "rank": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "character": { "type": "string", "minLength": 30, "maxLength": 420, "description": "The diagnostic character: what every member has and members of sibling taxa lack." },
+        "children": { "type": "array", "items": { "$ref": "#/$defs/taxon" } },
+        "species": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/slug" },
+          "description": "Leaf taxa only: the roster of species ids, in display order. Each must have a file at data/species/<this id>/<species id>.json."
+        }
+      }
+    }
+  }
+}
