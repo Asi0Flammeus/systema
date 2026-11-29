@@ -6,7 +6,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "id", "name", "aliases", "family", "definition", "diagnosis", "choose_when",
+    "id", "name", "aliases", "family", "level", "definition", "diagnosis", "choose_when",
     "analogies", "implementations", "specimens", "primitives", "operations",
     "advantages", "disadvantages", "often_used_with", "confused_with"
   ],
@@ -22,10 +22,6 @@
     "level": {
       "enum": ["primitive", "abstract", "concrete", "pattern", "algorithm"],
       "description": "Position in the chain primitive > abstract > concrete > pattern > algorithm > node > graph (data/levels.json). Data kingdom: primitive (an atom: a fixed pattern of bits handled as one value; only in the atoms class, and requires bit_layout), abstract (a contract: operations and their meaning, no representation), concrete (a layout that fulfils a contract). Code kingdom: pattern (a named arrangement of code, a technique, a shape of flow), algorithm (a recipe with input, output, cost)."
-    },
-    "nature": {
-      "enum": ["primitive-type", "abstract-type", "concrete-structure", "algorithm", "technique", "pattern"],
-      "description": "Drafts only. The older name of level; scripts/migrate-level.ts rewrites it into level (technique becomes level pattern with the tag technique). A species must carry level or nature."
     },
     "tags": {
       "type": "array",

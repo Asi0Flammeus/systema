@@ -1,0 +1,113 @@
+{
+  "id": "interpreter",
+  "name": "Interpreter",
+  "aliases": [
+    "interpreter pattern"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern that represents each grammar rule of a small language as a class with an interpret method, so a sentence is held as a tree of those objects and evaluated by calling interpret on the root with a shared Context. GoF intent: given a language, define a representation for its grammar along with an interpreter that uses the representation to interpret sentences in the language.",
+  "diagnosis": "One class per grammar rule, and the evaluation logic lives inside those node classes: terminal expressions evaluate themselves, nonterminal expressions evaluate their children and combine the results.",
+  "choose_when": "You must evaluate sentences of a small, stable grammar (filter rules, boolean conditions, search queries) where simplicity matters more than speed.",
+  "analogies": [
+    {
+      "title": "Recipe card instructions",
+      "text": "A recipe step such as 'whisk (eggs and sugar)' is a nonterminal that first carries out its parts, while 'eggs' is a terminal resolved from the pantry (Context); the cook evaluates the whole card by evaluating each step.",
+      "breaks": "A cook reorders steps freely; an interpreter evaluates strictly in the tree's structure."
+    },
+    {
+      "title": "Sheet music",
+      "text": "Each symbol (note, rest, repeat sign) has its own fixed meaning, and a repeat sign contains a passage that the musician plays by playing its symbols, the instrument and tempo being the context."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Context: values of the variables.\ntype Context = Map<string, boolean>;\n\n// AbstractExpression\ninterface Expression {\n  interpret(ctx: Context): boolean;\n}\n\n// TerminalExpression\nclass Variable implements Expression {\n  constructor(private readonly name: string) {}\n  interpret(ctx: Context): boolean {\n    const value = ctx.get(this.name);\n    if (value === undefined) throw new Error(`unbound ${this.name}`);\n    return value;\n  }\n}\n\n// NonterminalExpressions: one class per grammar rule.\nclass And implements Expression {\n  constructor(private readonly l: Expression,\n              private readonly r: Expression) {}\n  interpret(ctx: Context): boolean {\n    return this.l.interpret(ctx) && this.r.interpret(ctx);\n  }\n}\nclass Or implements Expression {\n  constructor(private readonly l: Expression,\n              private readonly r: Expression) {}\n  interpret(ctx: Context): boolean {\n    return this.l.interpret(ctx) || this.r.interpret(ctx);\n  }\n}\nclass Not implements Expression {\n  constructor(private readonly e: Expression) {}\n  interpret(ctx: Context): boolean {\n    return !this.e.interpret(ctx);\n  }\n}\n\n// Client: builds the tree for \"admin or (member and not banned)\".\nconst rule = new Or(new Variable(\"admin\"),\n  new And(new Variable(\"member\"), new Not(new Variable(\"banned\"))));",
+      "check": "const ctx = (a: boolean, m: boolean, b: boolean): Context =>\n  new Map([[\"admin\", a], [\"member\", m], [\"banned\", b]]);\nif (!rule.interpret(ctx(false, true, false))) throw new Error(\"member\");\nif (rule.interpret(ctx(false, true, true))) throw new Error(\"banned\");\nif (!rule.interpret(ctx(true, false, true))) throw new Error(\"admin\");"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\n\n\nclass Expression:  # AbstractExpression\n    def interpret(self, ctx: dict[str, int]) -> int:\n        raise NotImplementedError\n\n\n@dataclass\nclass Num(Expression):  # TerminalExpression\n    value: int\n\n    def interpret(self, ctx: dict[str, int]) -> int:\n        return self.value\n\n\n@dataclass\nclass Var(Expression):  # TerminalExpression\n    name: str\n\n    def interpret(self, ctx: dict[str, int]) -> int:\n        return ctx[self.name]\n\n\n@dataclass\nclass Add(Expression):  # NonterminalExpression\n    left: Expression\n    right: Expression\n\n    def interpret(self, ctx: dict[str, int]) -> int:\n        return self.left.interpret(ctx) + self.right.interpret(ctx)\n\n\n@dataclass\nclass Mul(Expression):  # NonterminalExpression\n    left: Expression\n    right: Expression\n\n    def interpret(self, ctx: dict[str, int]) -> int:\n        return self.left.interpret(ctx) * self.right.interpret(ctx)\n\n\nexpr = Add(Var(\"x\"), Mul(Num(2), Var(\"y\")))  # x + 2 * y",
+      "check": "assert expr.interpret({\"x\": 40, \"y\": 1}) == 42\nassert expr.interpret({\"x\": 0, \"y\": 5}) == 10\ntry:\n    expr.interpret({\"x\": 1})\n    raise AssertionError(\"unbound y should fail\")\nexcept KeyError:\n    pass",
+      "note": "The pattern starts after parsing: building the tree from text is a separate parser's job."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.util.regex.Pattern compiles a regex into a tree of Pattern.Node subclasses, each with its own match method that calls the next node."
+    },
+    {
+      "system": "Ruby",
+      "where": "MRI up to 1.8 executed programs by walking the abstract syntax tree node by node; 1.9 replaced it with the YARV bytecode VM."
+    },
+    {
+      "system": "Spring",
+      "where": "The Spring Expression Language (SpEL) parses an expression into a tree of SpelNode objects, each of which implements getValue."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "composite",
+      "role": "Nonterminal expressions hold child expressions behind the same interface."
+    },
+    {
+      "id": "abstract-syntax-tree",
+      "role": "The sentence to evaluate, built by a parser out of expression objects."
+    },
+    {
+      "term": "recursion",
+      "role": "Each nonterminal's interpret calls interpret on its children."
+    }
+  ],
+  "operations": [
+    {
+      "name": "interpret a sentence",
+      "time": "O(n)",
+      "note": "n is the number of nodes, each evaluated once, if nodes do not loop or recurse."
+    }
+  ],
+  "advantages": [
+    "Each grammar rule is a small class, so extending the language is adding a class.",
+    "The evaluator follows the grammar one to one, which makes it easy to check against the specification.",
+    "Variants of evaluation (pretty printing, type checking) can be added as further methods on the same classes."
+  ],
+  "disadvantages": [
+    "Tree walking with a virtual call per node is typically several times slower than compiling to bytecode or a closure.",
+    "Grammars with many rules produce many classes, and every new operation touches all of them.",
+    "Gives no parser: turning text into the tree is a separate problem the pattern does not address."
+  ],
+  "often_used_with": [
+    {
+      "id": "composite",
+      "why": "The expression tree is a composite of terminal and nonterminal expressions."
+    },
+    {
+      "id": "visitor",
+      "why": "A visitor moves operations other than interpret out of the node classes."
+    },
+    {
+      "id": "flyweight",
+      "why": "Terminal symbols that recur, such as variable references, can be shared flyweights."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "visitor",
+      "difference": "In interpreter the evaluation code lives in each node class; in visitor it lives in a separate visitor class, so new operations do not change the nodes."
+    },
+    {
+      "id": "composite",
+      "difference": "Composite is only the uniform tree shape; interpreter is a composite whose classes are a language's grammar rules and whose operation is evaluation."
+    },
+    {
+      "id": "abstract-syntax-tree",
+      "difference": "An abstract syntax tree is the data; interpreter is the pattern that puts the evaluation behaviour into the tree's node classes."
+    }
+  ]
+}

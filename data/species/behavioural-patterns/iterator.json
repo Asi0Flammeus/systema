@@ -1,0 +1,109 @@
+{
+  "id": "iterator",
+  "name": "Iterator",
+  "aliases": [
+    "cursor",
+    "enumerator"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "An object that keeps a position inside an aggregate and yields its elements one at a time through a fixed protocol (next, or hasNext and next), so clients traverse any collection the same way without seeing its representation. GoF intent: provide a way to access the elements of an aggregate object sequentially without exposing its underlying representation.",
+  "diagnosis": "Traversal state lives in a separate object, not in the collection or the client, so several independent traversals can run over one aggregate and the client sees only the protocol.",
+  "choose_when": "Clients must walk a collection (or a lazy, possibly infinite source) element by element without depending on whether it is an array, a tree or a stream.",
+  "analogies": [
+    {
+      "title": "Bookmark in a book",
+      "text": "The book is the aggregate, the bookmark is the iterator; several readers can each hold their own bookmark, and turning the page is next.",
+      "breaks": "A bookmark survives the book being edited; most iterators are invalidated when the collection changes."
+    },
+    {
+      "title": "Ticket dispenser",
+      "text": "Customers pull the next number without seeing how the roll is wound; the dispenser (iterator) remembers where it is and says when the roll is empty."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// ConcreteAggregate: a binary tree, representation kept private.\ntype TreeNode = { value: number; left?: TreeNode; right?: TreeNode };\n\nclass Tree implements Iterable<number> {\n  constructor(private readonly root?: TreeNode) {}\n  // Factory method for the ConcreteIterator.\n  [Symbol.iterator](): Iterator<number> {\n    return new InOrder(this.root);\n  }\n}\n\n// ConcreteIterator: holds the traversal state (an explicit stack).\nclass InOrder implements Iterator<number> {\n  private readonly stack: TreeNode[] = [];\n  constructor(root?: TreeNode) {\n    this.pushLeft(root);\n  }\n  private pushLeft(node?: TreeNode): void {\n    for (; node; node = node.left) this.stack.push(node);\n  }\n  next(): IteratorResult<number> {\n    const node = this.stack.pop();\n    if (!node) return { done: true, value: undefined };\n    this.pushLeft(node.right);\n    return { done: false, value: node.value };\n  }\n}\n\nconst tree = new Tree({\n  value: 4,\n  left: { value: 2, left: { value: 1 }, right: { value: 3 } },\n  right: { value: 5 },\n});\nconst ordered = [...tree]; // Client uses only the protocol",
+      "check": "if (ordered.join() !== \"1,2,3,4,5\") throw new Error(ordered.join());\nconst a = tree[Symbol.iterator]();\nconst b = tree[Symbol.iterator]();\na.next();\nif (b.next().value !== 1) throw new Error(\"iterators share state\");\nif ([...new Tree()].length !== 0) throw new Error(\"empty tree\");"
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Iterator\n\n\nclass Countdown:  # Aggregate\n    def __init__(self, start: int) -> None:\n        self.start = start\n\n    def __iter__(self) -> Iterator[int]:\n        return CountdownIterator(self.start)\n\n\nclass CountdownIterator:  # ConcreteIterator\n    def __init__(self, current: int) -> None:\n        self.current = current\n\n    def __iter__(self) -> \"CountdownIterator\":\n        return self\n\n    def __next__(self) -> int:\n        if self.current <= 0:\n            raise StopIteration\n        self.current -= 1\n        return self.current + 1\n\n\nlaunch = Countdown(3)\n# What a for loop does underneath:\nit = iter(launch)\nfirst = next(it)",
+      "check": "assert first == 3 and next(it) == 2\nassert list(launch) == [3, 2, 1]\nassert list(zip(launch, launch)) == [(3, 3), (2, 2), (1, 1)]\nassert list(Countdown(0)) == []"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "The iterator protocol: iter() calls __iter__, next() calls __next__, and StopIteration ends a for loop; generators implement it automatically."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.Iterator (hasNext, next, remove) returned by Iterable.iterator(); the for-each loop compiles to calls on it."
+    },
+    {
+      "system": "JavaScript",
+      "where": "Objects with a Symbol.iterator method returning { next() } objects drive for...of, spread and destructuring."
+    },
+    {
+      "system": "C++",
+      "where": "STL iterators (begin, end, operator++) give algorithms in <algorithm> one traversal interface over every container."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "cursor state",
+      "role": "A position (index, node pointer or stack) stored in the iterator rather than in the collection."
+    },
+    {
+      "id": "factory-method",
+      "role": "The aggregate's iterator() method creates the right ConcreteIterator for its representation."
+    }
+  ],
+  "operations": [
+    {
+      "name": "next",
+      "time": "O(1)",
+      "note": "Amortized for tree in-order traversal; a single step can cost O(h)."
+    },
+    {
+      "name": "full traversal",
+      "time": "O(n)"
+    }
+  ],
+  "advantages": [
+    "One loop construct serves every collection, so algorithms are written once against the protocol.",
+    "Several traversals of the same collection can run at once, each with its own state.",
+    "Elements can be produced lazily, so infinite or streamed sources work with the same client code."
+  ],
+  "disadvantages": [
+    "Modifying the collection during traversal invalidates most iterators; Java throws ConcurrentModificationException, others behave undefinedly.",
+    "Sequential access only: an iterator does not give random access or the length without consuming it.",
+    "An external iterator over a recursive structure must keep its own explicit stack, which a recursive internal traversal gets for free."
+  ],
+  "often_used_with": [
+    {
+      "id": "composite",
+      "why": "Iterators traverse composite trees in a chosen order without exposing child lists."
+    },
+    {
+      "id": "generator",
+      "why": "A generator function is the shortest way to write an iterator: the suspended function holds the traversal state."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "generator",
+      "difference": "Iterator is the protocol and the object holding traversal state; a generator is one language mechanism that produces such an object from a function that pauses at each yield."
+    },
+    {
+      "id": "visitor",
+      "difference": "An iterator hands elements to the client one by one and the client decides what to do; a visitor is handed to the structure, which calls back the visitor's method for each element's type."
+    }
+  ]
+}

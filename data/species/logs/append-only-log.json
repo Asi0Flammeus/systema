@@ -1,0 +1,126 @@
+{
+  "id": "append-only-log",
+  "name": "Append-only log",
+  "aliases": [
+    "commit log",
+    "log",
+    "event log"
+  ],
+  "family": "logs",
+  "level": "concrete",
+  "tags": [
+    "append-only"
+  ],
+  "definition": "A sequence of records that only grows at its end: each append gets the next offset, records are never modified in place, and readers fetch a record by offset or scan forward from an offset. Space is reclaimed only by dropping a whole prefix (retention) or rewriting the log without obsolete records (compaction).",
+  "diagnosis": "Records are immutable and totally ordered by offset, and the only write is at the tail, so a reader's position is one integer and two readers at the same offset see the same records. A queue deletes on read; a log keeps records and lets each reader track its own offset.",
+  "choose_when": "Several consumers must read the same ordered stream of events at their own pace, replay it from any point, or audit it later, and writes must be sequential and cheap.",
+  "analogies": [
+    {
+      "title": "Ship's logbook",
+      "text": "Entries are written in ink, one after another, each with its line number; a mistake is corrected by a new entry, never by erasing. Any officer can resume reading from the last line they initialled.",
+      "breaks": "A logbook is never thrown away; a log's oldest segments are usually deleted after a retention period."
+    },
+    {
+      "title": "Supermarket receipt roll",
+      "text": "The till prints each sale below the previous one, the roll only grows, and an auditor can start from any receipt number and read forward to now.",
+      "breaks": "A receipt roll is read by people at random; log readers usually scan forward sequentially, which is where its speed comes from."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class AppendOnlyLog {\n  private buf = new Uint8Array(1024);\n  private end = 0;\n  private starts: number[] = []; // offset -> byte position\n\n  // Frame: 4-byte little-endian length, then the payload bytes.\n  append(payload: Uint8Array): number {\n    const need = this.end + 4 + payload.length;\n    if (need > this.buf.length) {\n      const bigger = new Uint8Array(Math.max(need, this.buf.length * 2));\n      bigger.set(this.buf);\n      this.buf = bigger;\n    }\n    new DataView(this.buf.buffer).setUint32(this.end, payload.length, true);\n    this.buf.set(payload, this.end + 4);\n    this.starts.push(this.end);\n    this.end = need;\n    return this.starts.length - 1; // the new record's offset\n  }\n\n  read(offset: number): Uint8Array {\n    const at = this.starts[offset];\n    if (at === undefined) throw new RangeError(\"no offset \" + offset);\n    const len = new DataView(this.buf.buffer).getUint32(at, true);\n    return this.buf.slice(at + 4, at + 4 + len);\n  }\n\n  *from(offset: number): Generator<[number, Uint8Array]> {\n    for (let o = offset; o < this.starts.length; o++) {\n      yield [o, this.read(o)];\n    }\n  }\n\n  get nextOffset(): number {\n    return this.starts.length;\n  }\n}",
+      "check": "const log = new AppendOnlyLog();\nconst enc = new TextEncoder(), dec = new TextDecoder();\nconst offs = [\"created\", \"paid\", \"shipped\"].map((s) => log.append(enc.encode(s)));\nif (offs.join() !== \"0,1,2\") throw new Error(\"offsets \" + offs);\nfor (let i = 0; i < 300; i++) log.append(enc.encode(\"tick \" + i));\nif (dec.decode(log.read(1)) !== \"paid\") throw new Error(\"read survives growth\");\nconst tail = [...log.from(301)].map(([o, b]) => o + \":\" + dec.decode(b));\nif (tail.join() !== \"301:tick 298,302:tick 299\") throw new Error(tail.join());\nif (log.nextOffset !== 303) throw new Error(\"next offset\");\nlet threw = false;\ntry { log.read(303); } catch { threw = true; }\nif (!threw) throw new Error(\"read past the end\");"
+    },
+    {
+      "language": "python",
+      "code": "import struct\n\n\nclass AppendOnlyLog:\n    def __init__(self) -> None:\n        self._buf = bytearray()\n        self._starts: list[int] = []  # offset -> byte position\n\n    def append(self, payload: bytes) -> int:\n        self._starts.append(len(self._buf))\n        self._buf += struct.pack(\"<I\", len(payload)) + payload\n        return len(self._starts) - 1\n\n    def read(self, offset: int) -> bytes:\n        at = self._starts[offset]\n        (length,) = struct.unpack_from(\"<I\", self._buf, at)\n        return bytes(self._buf[at + 4 : at + 4 + length])\n\n    def scan(self, offset: int = 0):\n        for o in range(offset, len(self._starts)):\n            yield o, self.read(o)\n\n\nlog = AppendOnlyLog()\nfor event in (b\"created\", b\"paid\", b\"shipped\"):\n    log.append(event)\nconsumer_a = 0  # each reader keeps its own position\nconsumer_b = 2",
+      "check": "assert log.read(1) == b\"paid\"\nassert [e for _, e in log.scan(consumer_b)] == [b\"shipped\"]\nassert log.append(b\"delivered\") == 3\nassert [o for o, _ in log.scan(consumer_a)] == [0, 1, 2, 3]\nassert log.read(3) == b\"delivered\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Apache Kafka",
+      "where": "Each topic partition is an append-only log stored as segment files with offset and time indexes; consumers commit their own offsets, and retention deletes whole old segments or compacts by key."
+    },
+    {
+      "system": "Apache BookKeeper",
+      "where": "A ledger is an append-only sequence of entries replicated across bookies; once closed it is immutable. Apache Pulsar stores topics on it."
+    },
+    {
+      "system": "Amazon Kinesis Data Streams",
+      "where": "A shard is an ordered sequence of records, each with a sequence number; consumers read from a shard iterator positioned at a sequence number."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "byte",
+      "role": "Each record is an opaque byte string framed by a length prefix."
+    },
+    {
+      "id": "dynamic-array",
+      "role": "The growing byte buffer, and the index from offset to byte position."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "Offsets and length prefixes are unsigned integers that only increase."
+    }
+  ],
+  "operations": [
+    {
+      "name": "append",
+      "time": "O(1) amortized",
+      "note": "Plus the cost of an fsync when durability is required; batching amortises it."
+    },
+    {
+      "name": "read at offset",
+      "time": "O(1)",
+      "note": "With an offset index; Kafka keeps a sparse index and scans O(index interval) from the nearest entry."
+    },
+    {
+      "name": "scan from offset",
+      "time": "O(k) for k records",
+      "note": "Sequential I/O, the fastest pattern for disks and page caches."
+    },
+    {
+      "name": "drop prefix (retention)",
+      "time": "O(1) per segment",
+      "note": "Whole segment files are deleted; no record is rewritten."
+    }
+  ],
+  "space": "O(total bytes appended since the oldest retained record), plus the offset index",
+  "advantages": [
+    "Writes are sequential appends, the cheapest access pattern for disks and SSDs, and need no locking against readers of older records.",
+    "Readers are independent: each keeps one integer offset and can replay from any point without affecting others.",
+    "The history is immutable, so replicas agree by copying the same prefix and auditing is reading."
+  ],
+  "disadvantages": [
+    "Updating or deleting one record is impossible in place; it takes a new record plus compaction, which rewrites data.",
+    "Lookups by anything other than offset (by key, by content) need a separate index or a full scan.",
+    "Space grows without bound unless retention or compaction is configured."
+  ],
+  "often_used_with": [
+    {
+      "id": "event-sourcing",
+      "why": "Event sourcing keeps the application's state as the log of its events and rebuilds state by replaying it."
+    },
+    {
+      "id": "publish-subscribe",
+      "why": "A log-backed broker delivers each published record to every subscriber, each reading at its own offset."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "queue",
+      "difference": "A queue removes each item when it is consumed; a log keeps every record and each consumer only moves its own offset."
+    },
+    {
+      "id": "write-ahead-log",
+      "difference": "A write-ahead log is an append-only log with one job, making changes to another structure durable before they are applied, and it is truncated after each checkpoint."
+    },
+    {
+      "id": "event-sourcing",
+      "difference": "Event sourcing is a design pattern deciding that the log is the system of record; the append-only log is the data structure it uses."
+    }
+  ]
+}

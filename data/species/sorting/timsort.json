@@ -1,0 +1,112 @@
+{
+  "id": "timsort",
+  "name": "Timsort",
+  "aliases": [
+    "Tim sort"
+  ],
+  "family": "sorting",
+  "level": "algorithm",
+  "tags": [
+    "sorting"
+  ],
+  "definition": "A stable hybrid sort that scans the input for natural runs (ascending, or strictly descending and then reversed), extends short runs to a minimum length minrun with binary insertion sort, and merges runs from a stack whose lengths are kept roughly Fibonacci-growing. Merges switch to galloping (exponential search) when one run keeps winning.",
+  "diagnosis": "It merges the runs it finds in the data rather than halves at fixed midpoints, so its cost falls with the order already present: O(n) on sorted or reversed input, O(n log n) worst case.",
+  "choose_when": "You need a stable general-purpose sort for real-world data that is often partly sorted (appended logs, concatenated sorted lists, records sorted by a previous key).",
+  "analogies": [
+    {
+      "title": "Merging stacks of already filed papers",
+      "text": "A clerk walks along a row of papers, notices where a stretch is already in order, and boxes each stretch as is. Small stretches get topped up by hand; then boxes of similar size are merged two at a time.",
+      "breaks": "A clerk sees order at a glance; timsort finds runs by comparing neighbours, and must reverse descending stretches first."
+    },
+    {
+      "title": "Zipping two queues at a theatre door",
+      "text": "When one queue holds a long block of ticket numbers all below the other queue's head, the usher lets the whole block through at once instead of checking each person. That is galloping.",
+      "breaks": "The usher sees the block; galloping finds its end with exponential then binary search, and it only pays off when blocks are long."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Simplified timsort: natural runs, minrun, run stack. No galloping.\ntype Run = [number, number]; // [start, end)\n\nfunction timsort(a: number[], minRun = 32): number[] {\n  const runs: Run[] = [];\n  for (let lo = 0; lo < a.length; ) {\n    let hi = lo + 1;\n    if (hi < a.length && a[hi] < a[lo]) {\n      while (hi < a.length && a[hi] < a[hi - 1]) hi++;\n      a.splice(lo, hi - lo, ...a.slice(lo, hi).reverse());\n    } else {\n      while (hi < a.length && a[hi] >= a[hi - 1]) hi++;\n    }\n    const end = Math.min(a.length, Math.max(hi, lo + minRun));\n    for (let i = hi; i < end; i++) { // insertion-extend short run\n      const x = a[i];\n      let j = i - 1;\n      for (; j >= lo && a[j] > x; j--) a[j + 1] = a[j];\n      a[j + 1] = x;\n    }\n    runs.push([lo, end]);\n    lo = end;\n    // keep len(Z) > len(Y) + len(X) and len(Y) > len(X)\n    for (;;) {\n      const n = runs.length;\n      const len = (k: number) => runs[k][1] - runs[k][0];\n      if (n > 2 && len(n - 3) <= len(n - 2) + len(n - 1)) {\n        mergeAt(a, runs, len(n - 3) < len(n - 1) ? n - 3 : n - 2);\n      } else if (n > 1 && len(n - 2) <= len(n - 1)) {\n        mergeAt(a, runs, n - 2);\n      } else break;\n    }\n  }\n  while (runs.length > 1) mergeAt(a, runs, runs.length - 2);\n  return a;\n}\n\nfunction mergeAt(a: number[], runs: Run[], k: number): void {\n  const [lo, mid] = runs[k];\n  const hi = runs[k + 1][1];\n  const left = a.slice(lo, mid);\n  let i = 0, j = mid, out = lo;\n  while (i < left.length && j < hi) {\n    a[out++] = a[j] < left[i] ? a[j++] : left[i++];\n  }\n  while (i < left.length) a[out++] = left[i++];\n  runs.splice(k, 2, [lo, hi]);\n}",
+      "check": "const rng = ((s: number) => () => {\n  s = (s + 0x6d2b79f5) | 0;\n  let t = Math.imul(s ^ (s >>> 15), 1 | s);\n  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n})(7);\nconst rand = (n: number) => Array.from({ length: n }, () => Math.floor(rng() * 50));\n\n  for (let n = 0; n < 300; n += 7) {\n    for (const minRun of [2, 4, 32]) {\n      const a = rand(n);\n      const want = [...a].sort((x, y) => x - y).join();\n      if (timsort(a, minRun).join() !== want) throw new Error('random ' + n);\n    }\n  }\n  const mixed = [...Array(100).keys(), ...Array(50).keys()].reverse();\n  const want = [...mixed].sort((x, y) => x - y).join();\n  if (timsort(mixed, 4).join() !== want) throw new Error('runs');",
+      "note": "Full timsort adds galloping merges, a merge that buffers the smaller run, and a 4-run invariant check that fixes a stack-depth bug found in 2015."
+    },
+    {
+      "language": "python",
+      "code": "# list.sort and sorted() are timsort, and stable:\nrows = [(\"bob\", 2), (\"ann\", 1), (\"cat\", 2), (\"dan\", 1)]\nby_count = sorted(rows, key=lambda r: r[1])\n# ann, dan (count 1, input order) then bob, cat\n\n\ndef natural_runs(a: list) -> list[tuple[int, int]]:\n    # The [start, end) runs timsort would find before extending.\n    runs, lo = [], 0\n    while lo < len(a):\n        hi = lo + 1\n        if hi < len(a) and a[hi] < a[lo]:\n            while hi < len(a) and a[hi] < a[hi - 1]:\n                hi += 1\n        else:\n            while hi < len(a) and a[hi] >= a[hi - 1]:\n                hi += 1\n        runs.append((lo, hi))\n        lo = hi\n    return runs\n\n\ndef min_run(n: int) -> int:\n    # CPython: n / minrun is a power of 2, or slightly less.\n    r = 0\n    while n >= 64:\n        r |= n & 1\n        n >>= 1\n    return n + r",
+      "check": "assert [r[0] for r in by_count] == [\"ann\", \"dan\", \"bob\", \"cat\"]\nassert natural_runs([1, 2, 3, 2, 1, 5, 6]) == [(0, 3), (3, 5), (5, 7)]\nassert natural_runs([]) == []\nassert min_run(63) == 63 and min_run(64) == 32 and min_run(65) == 33\nassert min_run(2112) == 33",
+      "note": "The C implementation (Objects/listobject.c, notes in Objects/listsort.txt) is about 1,000 lines; this shows its run detection and minrun choice."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "CPython",
+      "where": "list.sort and sorted() in Objects/listobject.c; the design is documented in Objects/listsort.txt."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.TimSort backs Arrays.sort for object arrays and Collections.sort since Java 7."
+    },
+    {
+      "system": "V8",
+      "where": "Array.prototype.sort has been a Timsort written in Torque (third_party/v8/builtins/array-sort.tq) since V8 7.0."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "insertion-sort",
+      "role": "Binary insertion sort extends each natural run shorter than minrun."
+    },
+    {
+      "id": "merge-sort",
+      "role": "Runs are combined by stable two-way merges."
+    },
+    {
+      "id": "stack",
+      "role": "Pending runs sit on a stack whose length invariants bound its depth to O(log n)."
+    },
+    {
+      "id": "array",
+      "role": "The data being sorted and the temporary buffer for the smaller run of each merge."
+    }
+  ],
+  "operations": [
+    {
+      "name": "sort n elements",
+      "time": "O(n log n)",
+      "note": "Worst case; O(n) when the input is one ascending or strictly descending run."
+    },
+    {
+      "name": "sort input made of r runs",
+      "time": "O(n log r)",
+      "note": "Bound proved for the corrected merge policy."
+    }
+  ],
+  "space": "O(n) worst case for the merge buffer; n/2 elements at most",
+  "advantages": [
+    "Adaptive: linear on sorted, reversed, or concatenated sorted input.",
+    "Stable, so multi-key sorts can be done as successive single-key sorts.",
+    "Worst case O(n log n), with fewer comparisons than plain merge sort on real data; this matters when comparing is a costly method call."
+  ],
+  "disadvantages": [
+    "Up to n/2 elements of extra memory for merges.",
+    "On random arrays of machine integers it is slower than a well-tuned quicksort, which is why Java keeps dual-pivot quicksort for primitives.",
+    "Hard to implement correctly: the original merge-stack invariant could overflow its fixed-size stack (found by formal verification in 2015)."
+  ],
+  "often_used_with": [
+    {
+      "id": "binary-search",
+      "why": "Binary insertion sort and galloping both locate positions by binary search."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "merge-sort",
+      "difference": "Merge sort splits at fixed midpoints and is not adaptive; timsort merges the runs already present, so sorted input costs O(n)."
+    },
+    {
+      "id": "insertion-sort",
+      "difference": "Insertion sort is used inside timsort only to lengthen short runs; on its own it is quadratic."
+    }
+  ]
+}

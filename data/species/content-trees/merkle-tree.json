@@ -1,0 +1,114 @@
+{
+  "id": "merkle-tree",
+  "name": "Merkle tree",
+  "aliases": [
+    "hash tree"
+  ],
+  "family": "content-trees",
+  "level": "concrete",
+  "definition": "A tree of cryptographic hashes in which each leaf is the hash of one data block and each internal node is the hash of its children's hashes concatenated in order, so the root hash commits to every block and to their order. Proving that a block is in the tree takes the O(log n) sibling hashes on its path to the root.",
+  "diagnosis": "Every internal node is a hash of its children: changing any block changes the root, and membership of one block is provable with log2 n hashes. A flat list of block hashes has the first property but needs all n hashes to prove one.",
+  "choose_when": "A party must check that a large dataset, or one block of it, matches a root hash it trusts without downloading everything, or two replicas must locate the blocks where they differ by comparing hashes top-down.",
+  "analogies": [
+    {
+      "title": "Sealed envelopes inside sealed envelopes",
+      "text": "Each department seals its reports in an envelope and writes the seal's fingerprint on the outside; head office seals the departmental envelopes together and publishes one fingerprint. To prove one report belongs, you show the fingerprints of the sibling envelopes on its way up, not the other reports.",
+      "breaks": "A wax seal can be forged with skill; the scheme is exactly as strong as the collision resistance of the hash function."
+    },
+    {
+      "title": "Comparing two encyclopedias",
+      "text": "Two libraries compare the checksum of each volume first, then of the chapters only in the volumes that differ, then the pages only in those chapters, and so find a changed page in a few comparisons.",
+      "breaks": "Encyclopedia volumes have uneven sizes; a Merkle tree is a fixed binary shape over equal blocks."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "import { createHash } from \"node:crypto\";\n\nconst sha256 = (...parts: Buffer[]): Buffer =>\n  parts.reduce((h, p) => h.update(p), createHash(\"sha256\")).digest();\n\n// RFC 6962 domain separation: 0x00 prefixes leaves, 0x01 nodes.\nconst leafHash = (block: string): Buffer =>\n  sha256(Buffer.from([0]), Buffer.from(block));\nconst nodeHash = (l: Buffer, r: Buffer): Buffer =>\n  sha256(Buffer.from([1]), l, r);\n\n// Levels from leaves to root; an odd last node moves up unchanged.\nfunction levels(blocks: string[]): Buffer[][] {\n  const out = [blocks.map(leafHash)];\n  for (let lv = out[0]; lv.length > 1; out.push(lv)) {\n    const next: Buffer[] = [];\n    for (let i = 0; i < lv.length; i += 2) {\n      next.push(i + 1 < lv.length ? nodeHash(lv[i], lv[i + 1]) : lv[i]);\n    }\n    lv = next;\n  }\n  return out;\n}\n\nconst root = (blocks: string[]): Buffer => levels(blocks).at(-1)![0];\n\ntype Step = { hash: Buffer; onLeft: boolean };\n\nfunction proof(blocks: string[], index: number): Step[] {\n  const steps: Step[] = [];\n  for (const level of levels(blocks).slice(0, -1)) {\n    const sibling = index ^ 1;\n    if (sibling < level.length) {\n      steps.push({ hash: level[sibling], onLeft: sibling < index });\n    }\n    index >>= 1;\n  }\n  return steps;\n}\n\nfunction verify(block: string, steps: Step[], want: Buffer): boolean {\n  let h = leafHash(block);\n  for (const s of steps) {\n    h = s.onLeft ? nodeHash(s.hash, h) : nodeHash(h, s.hash);\n  }\n  return h.equals(want);\n}",
+      "check": "const mth = (d: string[]): Buffer => {\n  if (d.length === 1) return leafHash(d[0]);\n  let k = 1;\n  while (k * 2 < d.length) k *= 2;\n  return nodeHash(mth(d.slice(0, k)), mth(d.slice(k)));\n};\nfor (let n = 1; n <= 13; n++) {\n  const blocks = Array.from({ length: n }, (_, i) => 'block ' + i);\n  const r = root(blocks);\n  if (!r.equals(mth(blocks))) throw new Error('root differs from RFC 6962 MTH at n=' + n);\n  for (let i = 0; i < n; i++) {\n    const p = proof(blocks, i);\n    if (!verify(blocks[i], p, r)) throw new Error('proof fails ' + n + ' ' + i);\n    if (verify(blocks[i] + '!', p, r)) throw new Error('tampered block accepted');\n    if (p.length > Math.ceil(Math.log2(n))) throw new Error('proof too long');\n  }\n}"
+    },
+    {
+      "language": "python",
+      "code": "import hashlib\n\n\ndef leaf_hash(block: bytes) -> bytes:\n    return hashlib.sha256(b\"\\x00\" + block).digest()\n\n\ndef node_hash(left: bytes, right: bytes) -> bytes:\n    return hashlib.sha256(b\"\\x01\" + left + right).digest()\n\n\ndef merkle_root(blocks: list[bytes]) -> bytes:\n    \"\"\"RFC 6962 tree hash: split at the largest power of two below n.\"\"\"\n    if len(blocks) == 1:\n        return leaf_hash(blocks[0])\n    k = 1\n    while k * 2 < len(blocks):\n        k *= 2\n    return node_hash(merkle_root(blocks[:k]), merkle_root(blocks[k:]))\n\n\ndef changed_blocks(a: list[bytes], b: list[bytes]) -> list[int]:\n    \"\"\"Indices that differ, descending only where subtree roots differ.\"\"\"\n    if merkle_root(a) == merkle_root(b):\n        return []\n    if len(a) == 1:\n        return [0]\n    k = 1\n    while k * 2 < len(a):\n        k *= 2\n    right = changed_blocks(a[k:], b[k:])\n    return changed_blocks(a[:k], b[:k]) + [k + i for i in right]",
+      "check": "blocks = [bytes([i]) * 8 for i in range(11)]\nr = merkle_root(blocks)\nassert len(r) == 32\nother = list(blocks)\nother[3] = b\"changed\"\nother[9] = b\"also\"\nassert merkle_root(other) != r\nassert changed_blocks(blocks, other) == [3, 9]\nassert changed_blocks(blocks, list(blocks)) == []\nassert merkle_root([b\"a\", b\"b\"]) != merkle_root([b\"b\", b\"a\"])",
+      "note": "A replica would store each subtree root once instead of recomputing it, so a comparison costs O(d log n) hashes for d differing blocks."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Bitcoin",
+      "where": "Each block header carries hashMerkleRoot, the root of a binary tree of double SHA-256 transaction ids in which an odd last node is paired with itself."
+    },
+    {
+      "system": "Certificate Transparency",
+      "where": "RFC 6962 logs define the Merkle Tree Hash with 0x00 and 0x01 prefixes, plus audit paths (inclusion proofs) and consistency proofs between log sizes."
+    },
+    {
+      "system": "Apache Cassandra",
+      "where": "Anti-entropy repair (nodetool repair) builds a Merkle tree per token range on each replica and streams only the ranges whose hashes differ."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "byte",
+      "role": "Each node is a fixed-width digest, 32 bytes for SHA-256."
+    },
+    {
+      "id": "array",
+      "role": "Each level is a contiguous array of digests; parent i covers children 2i and 2i+1."
+    },
+    {
+      "term": "cryptographic hash function",
+      "role": "Collision resistance is what makes the root a commitment to all blocks."
+    }
+  ],
+  "operations": [
+    {
+      "name": "build",
+      "time": "O(n)",
+      "note": "n leaf hashes and about n internal hashes."
+    },
+    {
+      "name": "update one block",
+      "time": "O(log n)",
+      "note": "Rehash the path to the root."
+    },
+    {
+      "name": "inclusion proof",
+      "time": "O(log n)",
+      "note": "Size and generation time; verification also hashes log2 n times."
+    },
+    {
+      "name": "find d differing blocks between two trees",
+      "time": "O(d log n)",
+      "note": "Compare roots top-down and descend only into differing subtrees."
+    }
+  ],
+  "space": "O(n): about 2n digests",
+  "advantages": [
+    "One small root hash authenticates an arbitrarily large dataset.",
+    "A membership proof is log2 n hashes: about 20 digests for a million blocks.",
+    "Replicas find their differences in O(d log n) hash comparisons instead of exchanging every block."
+  ],
+  "disadvantages": [
+    "Each update rehashes log2 n nodes, which costs CPU time compared with a flat checksum.",
+    "Leaves and internal nodes must be hashed in distinct domains (prefix bytes), or an internal node can be passed off as a leaf (second-preimage attack).",
+    "Proving that a block is absent needs a sorted variant (sparse Merkle tree or Merkle search tree); the plain tree only proves presence."
+  ],
+  "often_used_with": [
+    {
+      "id": "append-only-log",
+      "why": "Certificate Transparency and similar transparency logs authenticate an append-only log with a Merkle tree, so clients can verify inclusion and that history was not rewritten."
+    },
+    {
+      "id": "consistent-hash-ring",
+      "why": "Dynamo-style stores partition keys on a hash ring and keep a Merkle tree per range to repair replicas."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "directed-acyclic-graph",
+      "difference": "Git and IPFS objects form a Merkle DAG: nodes are named by hashes like a Merkle tree, but a node may have several parents and holds data itself, not only at the leaves."
+    }
+  ]
+}

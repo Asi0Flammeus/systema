@@ -1,0 +1,115 @@
+{
+  "id": "observer",
+  "name": "Observer",
+  "aliases": [
+    "listener",
+    "dependents (GoF alias)",
+    "event emitter"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern in which a Subject keeps a list of Observers registered directly on it and calls each of them whenever its state changes, so dependents update automatically without the subject knowing their concrete classes. GoF intent: define a one-to-many dependency between objects so that when one object changes state, all its dependents are notified and updated automatically.",
+  "diagnosis": "Observers register on the subject itself and the subject calls them synchronously by default: no broker, no topics, and the subject holds references to its observers.",
+  "choose_when": "A change in one object must update an open-ended set of others (views of a model, listeners of a button) that should stay decoupled from it and from each other.",
+  "analogies": [
+    {
+      "title": "Newspaper subscription",
+      "text": "The paper (Subject) keeps its subscriber list and delivers each new edition to every address on it; subscribers can cancel at any time, and the paper does not care who reads it.",
+      "breaks": "Delivery takes a day and goes through the post; a basic observer calls each subscriber immediately, in the subject's own thread."
+    },
+    {
+      "title": "Smoke alarm network",
+      "text": "When one interlinked alarm (Subject) detects smoke, every alarm wired to it (Observers) sounds; you add an alarm by wiring it in, not by changing the first one."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Observer<T> = (value: T) => void;\n\n// Subject: keeps observers and notifies them.\nclass Subject<T> {\n  private readonly observers = new Set<Observer<T>>();\n  subscribe(observer: Observer<T>): () => void {\n    this.observers.add(observer);\n    return () => this.observers.delete(observer);\n  }\n  protected notify(value: T): void {\n    for (const observer of [...this.observers]) observer(value);\n  }\n}\n\n// ConcreteSubject: notifies on every state change.\nclass Thermometer extends Subject<number> {\n  private celsius = 20;\n  set(celsius: number): void {\n    if (celsius === this.celsius) return;\n    this.celsius = celsius;\n    this.notify(celsius);\n  }\n}\n\n// ConcreteObservers\nconst display: string[] = [];\nconst alarms: number[] = [];\nconst sensor = new Thermometer();\nconst stopDisplay = sensor.subscribe((c) => display.push(`${c} C`));\nsensor.subscribe((c) => {\n  if (c > 30) alarms.push(c);\n});",
+      "check": "sensor.set(25);\nsensor.set(35);\nsensor.set(35);\nstopDisplay();\nsensor.set(40);\nif (display.join() !== \"25 C,35 C\") throw new Error(display.join());\nif (alarms.join() !== \"35,40\") throw new Error(alarms.join());"
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Callable\n\n\nclass Subject:\n    def __init__(self) -> None:\n        self._observers: list[Callable[[float], None]] = []\n\n    def attach(self, observer: Callable[[float], None]) -> None:\n        self._observers.append(observer)\n\n    def detach(self, observer: Callable[[float], None]) -> None:\n        self._observers.remove(observer)\n\n    def notify(self, value: float) -> None:\n        for observer in list(self._observers):\n            observer(value)\n\n\nclass Stock(Subject):  # ConcreteSubject\n    def __init__(self, price: float) -> None:\n        super().__init__()\n        self.price = price\n\n    def update_price(self, price: float) -> None:\n        self.price = price\n        self.notify(price)\n\n\nclass PriceLog:  # ConcreteObserver\n    def __init__(self) -> None:\n        self.seen: list[float] = []\n\n    def __call__(self, price: float) -> None:\n        self.seen.append(price)",
+      "check": "stock, log, other = Stock(10.0), PriceLog(), PriceLog()\nstock.attach(log)\nstock.attach(other)\nstock.update_price(11.5)\nstock.detach(other)\nstock.update_price(12.0)\nassert log.seen == [11.5, 12.0] and other.seen == [11.5]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "DOM",
+      "where": "EventTarget.addEventListener registers a listener on the element itself, and the element calls every registered listener when the event is dispatched."
+    },
+    {
+      "system": "Node.js",
+      "where": "events.EventEmitter keeps listeners per event name on the emitter; emit() calls them synchronously in registration order."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.Observable and Observer (deprecated since Java 9), and the listener interfaces of AWT and Swing such as ActionListener."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "set",
+      "role": "The subject's collection of registered observers."
+    },
+    {
+      "term": "callback",
+      "role": "Each observer is a function or object method the subject invokes on change."
+    }
+  ],
+  "operations": [
+    {
+      "name": "subscribe",
+      "time": "O(1)"
+    },
+    {
+      "name": "unsubscribe",
+      "time": "O(1)",
+      "note": "With a set; O(n) with a list."
+    },
+    {
+      "name": "notify",
+      "time": "O(n)",
+      "note": "n observers, each called once, plus the cost of their handlers."
+    }
+  ],
+  "advantages": [
+    "The subject depends only on the observer interface, so new kinds of dependents are added without changing it.",
+    "Observers can be attached and detached at run time.",
+    "One state change reaches every dependent in a single notify call, so views cannot drift from the model."
+  ],
+  "disadvantages": [
+    "Lapsed listener leak: a subject's reference keeps every forgotten observer alive until it is explicitly unsubscribed.",
+    "Notification order is usually unspecified and synchronous, so one slow or throwing observer delays or breaks the others.",
+    "Cascades are hard to trace: an observer that changes another subject can trigger long or cyclic update chains."
+  ],
+  "often_used_with": [
+    {
+      "id": "event-loop",
+      "why": "Listener callbacks registered on UI or I/O objects are dispatched from the event loop."
+    },
+    {
+      "id": "mediator",
+      "why": "Colleagues can report to a mediator by being subjects the mediator observes."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "publish-subscribe",
+      "difference": "In observer the subscriber registers on the subject and the subject calls it; in publish-subscribe a broker between them routes messages by topic, so publishers and subscribers never know each other and delivery is often asynchronous."
+    },
+    {
+      "id": "mediator",
+      "difference": "An observer subject broadcasts the same notification to all subscribers and holds no rule about them; a mediator decides, per event, which specific colleagues to update."
+    },
+    {
+      "id": "chain-of-responsibility",
+      "difference": "Every observer receives the notification; in a chain of responsibility only the first handler that accepts the request deals with it."
+    }
+  ]
+}

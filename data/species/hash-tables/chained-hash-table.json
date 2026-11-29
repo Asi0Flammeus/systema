@@ -1,0 +1,136 @@
+{
+  "id": "chained-hash-table",
+  "name": "Chained hash table",
+  "aliases": [
+    "separate chaining hash table",
+    "hash table with chaining"
+  ],
+  "family": "hash-tables",
+  "level": "concrete",
+  "tags": [
+    "hashing"
+  ],
+  "definition": "An array of buckets in which the hash of a key selects one bucket, and every entry whose key hashes there is kept in that bucket's own secondary collection, usually a linked list. Collisions are resolved by growing the chain, never by moving to another bucket.",
+  "diagnosis": "An entry always lives in the bucket its hash selects; a bucket holds any number of entries, so the load factor (entries per bucket) can exceed 1 and deletion simply unlinks the entry.",
+  "choose_when": "You need a key-value map with O(1) average lookup, entries are large or must keep a stable address, and deletions are frequent.",
+  "analogies": [
+    {
+      "title": "Coat check with numbered hooks",
+      "text": "The attendant turns your ticket number into a hook (the bucket), and several coats can hang on the same hook one behind the other (the chain). Finding yours means going to one hook and looking through only the coats on it.",
+      "breaks": "A coat check never re-hangs every coat on twice as many hooks; a chained table does that when the chains grow long on average."
+    },
+    {
+      "title": "Pigeonhole mail rack",
+      "text": "The first letter of the surname picks the pigeonhole (the hash picks the bucket), and all letters for that initial are stacked inside it (the chain). The postman searches only one stack.",
+      "breaks": "Surname initials are badly skewed; a good hash function spreads keys evenly over the buckets."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Entry<V> = { key: string; value: V };\n\nconst fnv1a = (s: string): number => {\n  let h = 0x811c9dc5;\n  for (let i = 0; i < s.length; i++) {\n    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);\n  }\n  return h >>> 0;\n};\n\nclass ChainedHashTable<V> {\n  private buckets: Entry<V>[][] = Array.from({ length: 8 }, () => []);\n  size = 0;\n\n  private chain(key: string): Entry<V>[] {\n    return this.buckets[fnv1a(key) % this.buckets.length];\n  }\n\n  get(key: string): V | undefined {\n    return this.chain(key).find((e) => e.key === key)?.value;\n  }\n\n  set(key: string, value: V): void {\n    const chain = this.chain(key);\n    const hit = chain.find((e) => e.key === key);\n    if (hit) { hit.value = value; return; }\n    chain.push({ key, value });\n    if (++this.size > this.buckets.length) this.grow(); // load > 1\n  }\n\n  delete(key: string): boolean {\n    const chain = this.chain(key);\n    const i = chain.findIndex((e) => e.key === key);\n    if (i < 0) return false;\n    chain.splice(i, 1);\n    this.size--;\n    return true;\n  }\n\n  private grow(): void {\n    const old = this.buckets;\n    this.buckets = Array.from({ length: old.length * 2 }, () => []);\n    for (const chain of old) {\n      for (const e of chain) this.chain(e.key).push(e);\n    }\n  }\n}",
+      "check": "const t = new ChainedHashTable<number>();\nfor (let i = 0; i < 200; i++) t.set(\"k\" + i, i);\nt.set(\"k7\", 700);\nif (t.size !== 200) throw new Error(\"size \" + t.size);\nif (t.get(\"k7\") !== 700 || t.get(\"k199\") !== 199) throw new Error(\"get\");\nif (!t.delete(\"k5\") || t.delete(\"k5\")) throw new Error(\"delete\");\nif (t.get(\"k5\") !== undefined || t.size !== 199) throw new Error(\"gone\");\nconst b = (t as unknown as { buckets: Entry<number>[][] }).buckets;\nif (b.length < 199) throw new Error(\"did not grow\");\nif (b.reduce((n, c) => n + c.length, 0) !== 199) throw new Error(\"lost\");",
+      "note": "Each bucket is a JavaScript array here; a linked list gives the same behaviour with O(1) unlink once the entry is found."
+    },
+    {
+      "language": "python",
+      "code": "from typing import Any\n\n\nclass ChainedHashTable:\n    def __init__(self) -> None:\n        self.buckets: list[list[list[Any]]] = [[] for _ in range(8)]\n        self.size = 0\n\n    def _chain(self, key: Any) -> list[list[Any]]:\n        return self.buckets[hash(key) % len(self.buckets)]\n\n    def get(self, key: Any, default: Any = None) -> Any:\n        for k, v in self._chain(key):\n            if k == key:\n                return v\n        return default\n\n    def put(self, key: Any, value: Any) -> None:\n        chain = self._chain(key)\n        for pair in chain:\n            if pair[0] == key:\n                pair[1] = value\n                return\n        chain.append([key, value])\n        self.size += 1\n        if self.size > len(self.buckets):  # load factor above 1\n            old = self.buckets\n            self.buckets = [[] for _ in range(2 * len(old))]\n            for old_chain in old:\n                for pair in old_chain:\n                    self._chain(pair[0]).append(pair)\n\n    def remove(self, key: Any) -> bool:\n        chain = self._chain(key)\n        for i, pair in enumerate(chain):\n            if pair[0] == key:\n                del chain[i]\n                self.size -= 1\n                return True\n        return False",
+      "check": "t = ChainedHashTable()\nfor i in range(200):\n    t.put(f\"k{i}\", i)\nt.put(\"k7\", 700)\nassert t.size == 200 and t.get(\"k7\") == 700 and t.get(\"k199\") == 199\nassert t.remove(\"k5\") and not t.remove(\"k5\") and t.get(\"k5\") is None\nassert len(t.buckets) >= 199\nassert sum(len(c) for c in t.buckets) == 199",
+      "note": "Python's own dict uses open addressing, not chaining, so the mechanism is written out."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.util.HashMap keeps a Node[] table whose bins are linked lists; since Java 8 a bin reaching 8 nodes (TREEIFY_THRESHOLD) becomes a red-black tree once the table has at least 64 bins."
+    },
+    {
+      "system": "C++ standard library",
+      "where": "std::unordered_map exposes buckets (bucket_count, bucket, begin(n)), and its guarantee that references survive rehashing makes libstdc++ and libc++ chain nodes per bucket."
+    },
+    {
+      "system": "Linux kernel",
+      "where": "include/linux/hashtable.h (DEFINE_HASHTABLE, hash_add, hash_for_each_possible) is an array of hlist_head buckets, each the head of a singly linked chain."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The bucket array; the hash modulo its length gives the bucket index."
+    },
+    {
+      "id": "singly-linked-list",
+      "role": "The chain of entries that collided into one bucket."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "The hash value of a key, reduced modulo the bucket count."
+    },
+    {
+      "term": "hash function",
+      "role": "Maps a key to an integer, spreading keys evenly over buckets."
+    },
+    {
+      "term": "equality test",
+      "role": "Tells the searched key apart from other keys in the same chain."
+    }
+  ],
+  "operations": [
+    {
+      "name": "get",
+      "time": "O(1)",
+      "note": "Average with a good hash and bounded load factor; O(n) worst case when every key lands in one bucket."
+    },
+    {
+      "name": "insert or update",
+      "time": "O(1) amortized",
+      "note": "Average; a resize that rehashes all n entries happens only after a geometric number of inserts."
+    },
+    {
+      "name": "delete",
+      "time": "O(1)",
+      "note": "Average; the entry is unlinked from its chain, no tombstone is needed."
+    },
+    {
+      "name": "resize (rehash)",
+      "time": "O(n)"
+    },
+    {
+      "name": "iterate in key order",
+      "time": "O(n log n)",
+      "note": "Requires sorting; the table keeps no order among keys."
+    }
+  ],
+  "space": "O(n + m) for n entries and m buckets, plus one pointer per entry for the chain",
+  "advantages": [
+    "Degrades gracefully: at load factor 2 a successful lookup inspects about 2 entries on average, a load open addressing cannot reach at all.",
+    "Deletion is a plain unlink, with no tombstones that slow later lookups.",
+    "Entries do not move on collision, so pointers to them stay valid; node-based implementations keep them valid across rehashing too.",
+    "A long chain can be swapped for a balanced tree, as Java does, capping the worst case at O(log n) for comparable keys."
+  ],
+  "disadvantages": [
+    "One allocation and one pointer per entry, and following a chain jumps across memory, so it is slower than probing a flat array at the same load.",
+    "Adversarial keys that collide turn every operation into an O(n) chain scan unless the hash is randomly seeded.",
+    "Gives no order among keys: range queries and sorted iteration need a search tree instead."
+  ],
+  "often_used_with": [
+    {
+      "id": "lru-cache",
+      "why": "The hash part of an LRU cache is often a chained table whose entries are also nodes of the recency list."
+    },
+    {
+      "id": "red-black-tree",
+      "why": "Java's HashMap converts an overfull bin into a small red-black tree to bound the cost of collisions."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "open-addressing-hash-table",
+      "difference": "Chaining stores colliding entries outside the bucket array, in a per-bucket list; open addressing stores every entry inside the array and probes other slots on collision."
+    },
+    {
+      "id": "map",
+      "difference": "A map is the contract (put, get, delete by key); a chained hash table is one layout that fulfils it, as are open addressing and search trees."
+    }
+  ]
+}

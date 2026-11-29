@@ -1,0 +1,128 @@
+{
+  "id": "array",
+  "name": "Array",
+  "aliases": [
+    "fixed-size array",
+    "static array"
+  ],
+  "family": "contiguous-sequences",
+  "level": "concrete",
+  "definition": "A fixed number of elements of one size, laid out back to back in a single block of memory. Element i sits at address base + i * element_size, and the length is set when the block is allocated and never changes.",
+  "diagnosis": "Fixed length plus contiguous, equal-size slots: the address of any element is one multiplication and one addition away, and no operation can make the block longer.",
+  "choose_when": "You know the number of elements up front and need the fastest possible read and write by position, or a raw buffer to hand to hardware, a C API or another structure.",
+  "analogies": [
+    {
+      "title": "Row of numbered post office boxes",
+      "text": "A wall of boxes of identical size, numbered from 0. To reach box 37 you do not search: you walk 37 box-widths from the first one. The wall was built with a fixed number of boxes.",
+      "breaks": "Adding a box to a real wall can be done at the end with some masonry; an array cannot grow, it must be copied into a new, larger block."
+    },
+    {
+      "title": "Egg carton",
+      "text": "Twelve identical cups molded in one piece. Each cup has a position, every cup holds exactly one egg, and the carton never gains a thirteenth cup.",
+      "breaks": "An egg carton has two rows; the array's single index is a flattening, which is the matrix's business."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// A fixed-length array of 32-bit ints over one raw block of bytes.\nclass IntArray {\n  private readonly view: DataView;\n  readonly length: number;\n\n  constructor(length: number) {\n    this.length = length;\n    this.view = new DataView(new ArrayBuffer(length * 4));\n  }\n\n  private offset(i: number): number {\n    if (!Number.isInteger(i) || i < 0 || i >= this.length) {\n      throw new RangeError(`index ${i} out of bounds`);\n    }\n    return i * 4; // base + i * elementSize\n  }\n\n  get(i: number): number {\n    return this.view.getInt32(this.offset(i), true);\n  }\n\n  set(i: number, value: number): void {\n    this.view.setInt32(this.offset(i), value, true);\n  }\n}\n\n// The built-in typed array does the same arithmetic natively.\nconst squares = new Int32Array(5);\nfor (let i = 0; i < squares.length; i++) squares[i] = i * i;",
+      "check": "const a = new IntArray(4);\na.set(0, 7);\na.set(3, -2);\nif (a.get(0) !== 7 || a.get(3) !== -2 || a.get(1) !== 0) {\n  throw new Error('get/set wrong');\n}\nlet threw = false;\ntry { a.get(4); } catch { threw = true; }\nif (!threw) throw new Error('bounds not checked');\nif (squares.join(',') !== '0,1,4,9,16') throw new Error('typed array');\nif (squares.byteLength !== 20) throw new Error('not 5 * 4 bytes');",
+      "note": "A plain JavaScript Array is not this species: engines may store it sparsely or as a hash table. Typed arrays are true arrays."
+    },
+    {
+      "language": "python",
+      "code": "import sys\nfrom array import array\n\n# One contiguous block of C ints; the length is fixed at creation.\ntemps = array(\"i\", [0] * 7)\ntemps[2] = 19\nsize = temps.itemsize               # bytes per element, usually 4\nraw = memoryview(temps).cast(\"B\")   # the same block, as bytes\n\n\ndef read(block: memoryview, size: int, i: int) -> int:\n    # Address of element i = base + i * size.\n    start = i * size\n    chunk = bytes(block[start:start + size])\n    return int.from_bytes(chunk, sys.byteorder, signed=True)",
+      "check": "assert read(raw, size, 2) == 19\nassert read(raw, size, 0) == 0\nassert len(raw) == 7 * size\ntry:\n    temps[7]\nexcept IndexError:\n    pass\nelse:\n    raise AssertionError(\"index 7 should be out of bounds\")",
+      "note": "array.array can in fact be extended; it is shown here for its layout. A Python list stores pointers, not values, and is a dynamic array."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C",
+      "where": "int a[10] reserves 10 contiguous ints; a[i] is defined as *(a + i), pointer arithmetic scaled by sizeof(int)."
+    },
+    {
+      "system": "Java",
+      "where": "int[] and Object[] are fixed-length heap blocks with a length field; every a[i] is bounds-checked and throws ArrayIndexOutOfBoundsException."
+    },
+    {
+      "system": "Go",
+      "where": "[4]int is an array type whose length is part of the type; it is copied by value, and slices are views onto such arrays."
+    },
+    {
+      "system": "JavaScript",
+      "where": "Int32Array, Float64Array and the other typed arrays are fixed-length views over an ArrayBuffer."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "byte",
+      "role": "The block is a run of bytes; each element occupies element_size consecutive bytes."
+    },
+    {
+      "id": "pointer",
+      "role": "The base address of the block; element i is at base + i * element_size."
+    }
+  ],
+  "operations": [
+    {
+      "name": "read or write by index",
+      "time": "O(1)"
+    },
+    {
+      "name": "search for a value",
+      "time": "O(n)",
+      "note": "O(log n) with binary search if the array is sorted."
+    },
+    {
+      "name": "insert or delete at position i",
+      "time": "O(n)",
+      "note": "Elements after i shift by one; the length stays fixed, so an insert drops or rejects the last slot."
+    },
+    {
+      "name": "grow",
+      "time": "O(n)",
+      "note": "Impossible in place: allocate a larger block and copy."
+    }
+  ],
+  "space": "O(n), exactly n * element_size bytes plus at most a length field",
+  "advantages": [
+    "Index access is one multiply and one add, with no pointer to follow.",
+    "Sequential scans hit consecutive cache lines and are prefetched by the CPU.",
+    "Zero per-element overhead: no headers, no pointers, no capacity slack.",
+    "Can be passed as-is to C APIs, GPUs, files or network buffers."
+  ],
+  "disadvantages": [
+    "Length is fixed: adding an element means allocating a new block and copying all n.",
+    "Inserting or deleting in the middle shifts up to n elements.",
+    "Needs one free contiguous block of the full size, which a fragmented heap may not have."
+  ],
+  "often_used_with": [
+    {
+      "id": "binary-search",
+      "why": "A sorted array plus binary search gives O(log n) lookup with no extra memory."
+    },
+    {
+      "id": "prefix-sum",
+      "why": "Prefix sums are stored in a second array of the same length so range sums cost O(1)."
+    },
+    {
+      "id": "counting-sort",
+      "why": "Counting sort tallies keys in an array indexed by the key value."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "dynamic-array",
+      "difference": "An array's length is fixed at allocation; a dynamic array keeps spare capacity and reallocates so that appending works."
+    },
+    {
+      "id": "singly-linked-list",
+      "difference": "An array reaches element i by arithmetic in O(1); a linked list must follow i pointers, but can insert next to a known node in O(1)."
+    },
+    {
+      "id": "matrix",
+      "difference": "A matrix is an array plus a second index and a stride rule; the storage is the same single block."
+    }
+  ]
+}

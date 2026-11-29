@@ -1,0 +1,116 @@
+{
+  "id": "skip-list",
+  "name": "Skip list",
+  "aliases": [
+    "skiplist"
+  ],
+  "family": "linked-sequences",
+  "level": "concrete",
+  "definition": "A sorted linked list in which each node is also linked, with probability p per level (usually 1/2 or 1/4), into a stack of sparser express lists above it. A search starts in the top list and drops one level each time the next key would overshoot, giving expected O(log n) search, insert and delete.",
+  "diagnosis": "Randomized node heights over a sorted base list: balance is probabilistic and needs no rotations, so the O(log n) bound is expected, not worst case, and every level is itself a sorted linked list.",
+  "choose_when": "You need an ordered map or set with O(log n) operations and range scans, and value simple code or lock-free concurrent updates over a guaranteed worst case.",
+  "analogies": [
+    {
+      "title": "Express and local metro lines",
+      "text": "The local line stops at every station (level 0); the express line stops at a few of them (level 1). You ride the express until the next express stop is past your destination, then change to the local.",
+      "breaks": "A metro chooses express stops by planning; a skip list picks them by coin flips, so the spacing is only even on average."
+    },
+    {
+      "title": "Thumb index of a dictionary",
+      "text": "Tabs for each letter let you jump near the target page, then you leaf page by page. More tab levels (letter, then two letters) would shorten the leafing further.",
+      "breaks": "A dictionary is printed once; a skip list keeps its express levels valid while keys are inserted and removed."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "const MAX_LEVEL = 16;\ntype SkipNode = { key: number; next: (SkipNode | null)[] };\n\nclass SkipList {\n  private readonly head: SkipNode = {\n    key: -Infinity,\n    next: new Array<SkipNode | null>(MAX_LEVEL).fill(null),\n  };\n  private level = 1;\n  private seed = 1; // fixed seed: deterministic heights\n\n  private coin(): boolean {\n    this.seed = (Math.imul(this.seed, 1103515245) + 12345) >>> 0;\n    return this.seed >= 0x80000000; // p = 1/2\n  }\n\n  // Last node before key on every level: where links change.\n  private path(key: number): SkipNode[] {\n    const update = new Array<SkipNode>(MAX_LEVEL).fill(this.head);\n    let x = this.head;\n    for (let i = this.level - 1; i >= 0; i--) {\n      for (let n = x.next[i]; n && n.key < key; n = x.next[i]) x = n;\n      update[i] = x;\n    }\n    return update;\n  }\n\n  has(key: number): boolean {\n    const n = this.path(key)[0].next[0];\n    return n !== null && n.key === key;\n  }\n\n  insert(key: number): void {\n    const update = this.path(key);\n    if (update[0].next[0]?.key === key) return;\n    let height = 1;\n    while (height < MAX_LEVEL && this.coin()) height++;\n    this.level = Math.max(this.level, height);\n    const node: SkipNode = { key, next: [] };\n    for (let i = 0; i < height; i++) {\n      node.next[i] = update[i].next[i];\n      update[i].next[i] = node;\n    }\n  }\n}",
+      "check": "const s = new SkipList();\nfor (let i = 0; i < 200; i++) s.insert((i * 37) % 211);\ns.insert(37);\nconst keys: number[] = [];\nlet n = (s as any).head.next[0];\nfor (; n; n = n.next[0]) keys.push(n.key);\nconst want = Array.from({ length: 200 }, (_, i) => (i * 37) % 211)\n  .sort((a, b) => a - b);\nif (keys.join() !== want.join()) throw new Error('not sorted/unique');\nif (!s.has(0) || !s.has(37) || s.has(-1)) throw new Error('has');\nfor (const k of want) if (!s.has(k)) throw new Error('lost ' + k);\nif ((s as any).level < 4) throw new Error('no express levels');"
+    },
+    {
+      "language": "python",
+      "code": "import random\nfrom typing import Optional\n\n\nclass Node:\n    def __init__(self, key: float, height: int) -> None:\n        self.key = key\n        self.next: list[Optional[\"Node\"]] = [None] * height\n\n\nclass SkipList:\n    MAX = 16\n\n    def __init__(self, seed: int = 1) -> None:\n        self.head = Node(float(\"-inf\"), self.MAX)\n        self.level = 1\n        self.rng = random.Random(seed)  # seeded: reproducible\n\n    def _path(self, key: float) -> list[Node]:\n        update = [self.head] * self.MAX\n        x = self.head\n        for i in range(self.level - 1, -1, -1):\n            while (n := x.next[i]) is not None and n.key < key:\n                x = n\n            update[i] = x\n        return update\n\n    def __contains__(self, key: float) -> bool:\n        n = self._path(key)[0].next[0]\n        return n is not None and n.key == key\n\n    def insert(self, key: float) -> None:\n        update = self._path(key)\n        n = update[0].next[0]\n        if n is not None and n.key == key:\n            return\n        height = 1\n        while height < self.MAX and self.rng.random() < 0.5:\n            height += 1\n        self.level = max(self.level, height)\n        node = Node(key, height)\n        for i in range(height):\n            node.next[i] = update[i].next[i]\n            update[i].next[i] = node",
+      "check": "s = SkipList()\ndata = [(i * 37) % 211 for i in range(200)]\nfor k in data + [37, 0]:\n    s.insert(k)\nkeys = []\nn = s.head.next[0]\nwhile n is not None:\n    keys.append(n.key)\n    n = n.next[0]\nassert keys == sorted(set(data))\nassert 37 in s and 0 in s and -1 not in s and 211 not in s\nassert s.level >= 4"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Redis",
+      "where": "Sorted sets (zset) pair a hash table with a skip list ordered by score (src/t_zset.c), with p = 1/4 and backward pointers on level 0."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.concurrent.ConcurrentSkipListMap and ConcurrentSkipListSet are lock-free skip lists."
+    },
+    {
+      "system": "LevelDB and RocksDB",
+      "where": "The in-memory memtable is a skip list (db/skiplist.h in LevelDB, InlineSkipList in RocksDB)."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "singly-linked-list",
+      "role": "Each level is a sorted singly linked list; level 0 holds every key."
+    },
+    {
+      "term": "random number generator",
+      "role": "Coin flips choose each node's height, which keeps levels geometrically sparser."
+    },
+    {
+      "term": "comparison",
+      "role": "A total order on keys decides when a search drops to the next level."
+    }
+  ],
+  "operations": [
+    {
+      "name": "search",
+      "time": "O(log n) expected",
+      "note": "O(n) worst case, with vanishing probability."
+    },
+    {
+      "name": "insert",
+      "time": "O(log n) expected",
+      "note": "Find the path, then splice the node into its random number of levels."
+    },
+    {
+      "name": "delete",
+      "time": "O(log n) expected"
+    },
+    {
+      "name": "iterate in order or scan a range",
+      "time": "O(log n + k)",
+      "note": "Find the start, then walk level 0."
+    }
+  ],
+  "space": "O(n) expected: about n / (1 - p) forward pointers, 2n for p = 1/2",
+  "advantages": [
+    "No rotations or recolouring: insert and delete only splice pointers, so the code is short.",
+    "Concurrent and lock-free versions are practical, because each update touches only local links.",
+    "In-order iteration and range scans are a walk along level 0."
+  ],
+  "disadvantages": [
+    "The O(log n) bound holds only in expectation; a bad random sequence degrades it, unlike a red-black tree's worst case.",
+    "Nodes of varying height are scattered in memory, so it is less cache-friendly than a B-tree.",
+    "Uses more pointers per key on average than a balanced binary tree with p = 1/2."
+  ],
+  "often_used_with": [
+    {
+      "id": "ordered-map",
+      "why": "A skip list is a common representation of an ordered map, especially a concurrent one."
+    },
+    {
+      "id": "lsm-tree",
+      "why": "The LSM tree's in-memory memtable is often a skip list, flushed in key order to a sorted file."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "red-black-tree",
+      "difference": "A red-black tree guarantees O(log n) in the worst case through rotations; a skip list gets O(log n) only in expectation, from random node heights."
+    },
+    {
+      "id": "singly-linked-list",
+      "difference": "A plain sorted linked list needs O(n) to find a key; the skip list's extra express levels make it O(log n) expected."
+    }
+  ]
+}

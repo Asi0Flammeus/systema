@@ -1,0 +1,115 @@
+{
+  "id": "topological-sort",
+  "name": "Topological sort",
+  "aliases": [
+    "topological ordering",
+    "toposort"
+  ],
+  "family": "graph-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "graph"
+  ],
+  "definition": "An algorithm that lists the vertices of a directed acyclic graph so that for every edge u -> v, u comes before v. Kahn's method repeatedly emits a vertex with no remaining incoming edge; the DFS method emits vertices in reverse order of finish time. Both fail exactly when the graph has a cycle.",
+  "diagnosis": "The output respects every edge as a precedence constraint and nothing else: vertices with no path between them may appear in either order, so one graph usually has many valid topological orders.",
+  "choose_when": "Tasks have dependencies (build targets, package installs, spreadsheet cells, schema migrations) and you need an order that runs each task after everything it depends on.",
+  "analogies": [
+    {
+      "title": "Getting dressed",
+      "text": "Each garment is a vertex and each rule such as socks before shoes is an edge. Any dressing order that obeys every rule is a topological order; socks and shirt have no rule between them, so either can go first.",
+      "breaks": "If one rule says shoes before socks and another socks before shoes, nobody can dress at all: that is the cycle the algorithm reports instead of an order."
+    },
+    {
+      "title": "A degree plan",
+      "text": "Courses are vertices and prerequisites are edges. Each semester you may take any course whose prerequisites are all passed, which is Kahn's ready set; passing it may unlock others.",
+      "breaks": "Real semesters cap how many courses fit; topological sort imposes no capacity, only order."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Kahn: emit vertices with no unprocessed predecessor.\nfunction topoSort(g: Map<string, string[]>): string[] {\n  const indegree = new Map<string, number>();\n  for (const [u, vs] of g) {\n    if (!indegree.has(u)) indegree.set(u, 0);\n    for (const v of vs) indegree.set(v, (indegree.get(v) ?? 0) + 1);\n  }\n  const ready = [...indegree].filter(([, d]) => d === 0).map(([u]) => u);\n  const order: string[] = [];\n  while (ready.length > 0) {\n    const u = ready.pop()!;\n    order.push(u);\n    for (const v of g.get(u) ?? []) {\n      const d = indegree.get(v)! - 1;\n      indegree.set(v, d);\n      if (d === 0) ready.push(v); // last predecessor just finished\n    }\n  }\n  if (order.length !== indegree.size) throw new Error(\"cycle\");\n  return order;\n}",
+      "check": "const g = new Map([\n  [\"core\", [\"lib\", \"config\"]], [\"lib\", [\"app\"]], [\"config\", [\"app\"]],\n  [\"app\", [\"test\"]],\n]);\nconst order = topoSort(g);\nconst at = (x: string) => order.indexOf(x);\nfor (const [u, vs] of g) {\n  for (const v of vs) if (at(u) > at(v)) throw new Error(u + \" after \" + v);\n}\nif (order.length !== 5) throw new Error(\"missing vertices\");\nlet threw = false;\ntry {\n  topoSort(new Map([[\"a\", [\"b\"]], [\"b\", [\"a\"]]]));\n} catch {\n  threw = true;\n}\nif (!threw) throw new Error(\"a cycle must be rejected\");"
+    },
+    {
+      "language": "python",
+      "code": "from graphlib import TopologicalSorter\n\n# The standard library: each node maps to the nodes it depends on.\ndeps = {\"app\": {\"lib\", \"config\"}, \"lib\": {\"core\"}, \"config\": {\"core\"}}\nbuild_order = list(TopologicalSorter(deps).static_order())\n\n\n# The DFS method: a vertex is emitted after all it points to.\ndef topo_dfs(graph: dict[str, list[str]]) -> list[str]:\n    done: set[str] = set()\n    on_path: set[str] = set()\n    out: list[str] = []\n\n    def visit(u: str) -> None:\n        if u in on_path:\n            raise ValueError(\"cycle through \" + u)\n        if u in done:\n            return\n        on_path.add(u)\n        for v in graph.get(u, []):\n            visit(v)\n        on_path.discard(u)\n        done.add(u)\n        out.append(u)\n\n    for u in list(graph):\n        visit(u)\n    return out[::-1]",
+      "check": "assert build_order[0] == \"core\" and build_order[-1] == \"app\"\ng = {\"core\": [\"lib\", \"config\"], \"lib\": [\"app\"], \"config\": [\"app\"]}\norder = topo_dfs(g)\nfor u, vs in g.items():\n    for v in vs:\n        assert order.index(u) < order.index(v), (u, v)\ntry:\n    topo_dfs({\"a\": [\"b\"], \"b\": [\"a\"]})\n    raise AssertionError(\"cycle not detected\")\nexcept ValueError:\n    pass"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "graphlib.TopologicalSorter (since 3.9) offers static_order() and, for parallel work, get_ready() and done(); it raises CycleError on a cycle."
+    },
+    {
+      "system": "POSIX",
+      "where": "The tsort utility reads pairs of items, each meaning the first precedes the second, and writes a total order consistent with all of them."
+    },
+    {
+      "system": "Terraform",
+      "where": "Builds a dependency graph of resources from their references and walks it so each resource is created after those it depends on, in parallel where the graph allows."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "directed-acyclic-graph",
+      "role": "The input; the edges are the precedence constraints."
+    },
+    {
+      "id": "queue",
+      "role": "Kahn's ready set of vertices whose predecessors are all emitted; any bag works, a queue or stack only changes which valid order comes out."
+    },
+    {
+      "term": "term:in-degree counter",
+      "role": "Per vertex, the number of predecessors not yet emitted."
+    }
+  ],
+  "operations": [
+    {
+      "name": "order all vertices",
+      "time": "O(V + E)",
+      "note": "Both Kahn's method and the DFS method."
+    },
+    {
+      "name": "lexicographically smallest order",
+      "time": "O(E + V log V)",
+      "note": "Kahn's method with a priority queue as the ready set."
+    }
+  ],
+  "space": "O(V) for the in-degree counters or marks, plus the output",
+  "advantages": [
+    "Linear time in the size of the graph.",
+    "Kahn's ready set lists every task that can start now, which is exactly what a parallel scheduler needs.",
+    "Cycle detection comes free: vertices left with a nonzero in-degree lie on a cycle or behind one."
+  ],
+  "disadvantages": [
+    "Undefined on a graph with a cycle: the algorithm can only report the failure.",
+    "The order is not unique, so a build that depends on tie order is nondeterministic unless ties are broken by a key.",
+    "The plain algorithm recomputes from scratch after an edge is added; incremental maintenance needs a different algorithm."
+  ],
+  "often_used_with": [
+    {
+      "id": "directed-acyclic-graph",
+      "why": "Topological order exists exactly for directed acyclic graphs."
+    },
+    {
+      "id": "depth-first-search",
+      "why": "Reverse DFS finish order is the second standard way to compute it."
+    },
+    {
+      "id": "dynamic-programming",
+      "why": "Shortest or longest paths on a DAG are a DP that relaxes vertices in topological order, O(V + E) even with negative weights."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "directed-acyclic-graph",
+      "difference": "A DAG is the structure; topological sort is an algorithm whose output is a sequence of its vertices, and one DAG admits many valid sequences."
+    },
+    {
+      "id": "depth-first-search",
+      "difference": "DFS preorder is not a topological order: a vertex can be discovered before another of its predecessors. Only reverse finish order is."
+    }
+  ]
+}

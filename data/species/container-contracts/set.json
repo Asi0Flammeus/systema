@@ -1,0 +1,130 @@
+{
+  "id": "set",
+  "name": "Set",
+  "aliases": [
+    "unordered set",
+    "hash set"
+  ],
+  "family": "container-contracts",
+  "level": "abstract",
+  "definition": "An abstract collection of distinct elements supporting add, remove and membership test, where adding an element already present changes nothing. It defines equality of elements but no order, and leaves the representation to a hash table, a tree or a bit array.",
+  "diagnosis": "Membership is the only information kept: each element is present or absent, never present twice and never mapped to anything. Counting copies makes it a multiset; attaching values makes it a map.",
+  "choose_when": "You need to ask whether you have already seen a value, remove duplicates, or combine collections by union, intersection and difference.",
+  "analogies": [
+    {
+      "title": "Guest list at a door",
+      "text": "The bouncer only checks whether a name is on the list. Writing a name a second time does not let that person in twice, and the order of names on the list is irrelevant.",
+      "breaks": "A paper list is read top to bottom; a set's representation answers membership without scanning (hash or tree)."
+    },
+    {
+      "title": "Stamps in a passport",
+      "text": "Each country appears once on the visited page however many trips you made; the page records whether, not how often or in what order.",
+      "breaks": "Passport stamps carry dates; a set element carries nothing but its identity."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "interface StringSet {\n  add(x: string): boolean; // false if already present\n  has(x: string): boolean;\n  delete(x: string): boolean;\n  readonly size: number;\n}\n\nfunction fnv1a(s: string): number {\n  let h = 0x811c9dc5;\n  for (let i = 0; i < s.length; i++) {\n    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);\n  }\n  return h >>> 0;\n}\n\n// Over a chained hash table: equal strings share a bucket.\nclass HashSet implements StringSet {\n  private buckets: string[][] = [[], [], [], []];\n  size = 0;\n\n  private bucket(x: string): string[] {\n    return this.buckets[fnv1a(x) % this.buckets.length];\n  }\n\n  has(x: string): boolean { return this.bucket(x).includes(x); }\n\n  add(x: string): boolean {\n    if (this.has(x)) return false;\n    if (this.size >= this.buckets.length) {\n      const all = this.buckets.flat(); // load factor 1: rehash\n      this.buckets = Array.from({ length: all.length * 2 }, () => []);\n      for (const y of all) this.bucket(y).push(y);\n    }\n    this.bucket(x).push(x);\n    this.size++;\n    return true;\n  }\n\n  delete(x: string): boolean {\n    const b = this.bucket(x);\n    const i = b.indexOf(x);\n    if (i < 0) return false;\n    b.splice(i, 1);\n    this.size--;\n    return true;\n  }\n}",
+      "check": "const s = new HashSet();\nconst words = 'the cat saw the other cat on the mat'.split(' ');\nfor (const w of words) s.add(w);\nif (s.size !== 6) throw new Error('size ' + s.size);\nif (s.add('cat') || !s.has('mat') || s.has('dog')) throw new Error('has');\nif (!s.delete('the') || s.delete('the') || s.has('the')) throw new Error('delete');\nfor (let i = 0; i < 100; i++) s.add('k' + i);\nif (s.size !== 105 || !s.has('k42')) throw new Error('rehash lost items');\nconst builtin = new Set(words);\nif (builtin.size !== 6) throw new Error('built-in Set');"
+    },
+    {
+      "language": "python",
+      "code": "import bisect\n\n# The built-in set is a hash table of keys with no values.\nseen: set[str] = set()\nfor word in \"the cat saw the other cat\".split():\n    seen.add(word)  # a duplicate add changes nothing\n\na, b = {1, 2, 3}, {2, 3, 4}\nboth, either, only_a = a & b, a | b, a - b\n\n\ndef try_add(s: set, x: object) -> bool:\n    \"\"\"Elements need hash and eq; mutable lists are refused.\"\"\"\n    try:\n        s.add(x)\n        return True\n    except TypeError:\n        return False\n\n\nclass SortedListSet:\n    \"\"\"The same contract over a sorted list: O(log n) lookup.\"\"\"\n\n    def __init__(self) -> None:\n        self._items: list[int] = []\n\n    def __contains__(self, x: int) -> bool:\n        i = bisect.bisect_left(self._items, x)\n        return i < len(self._items) and self._items[i] == x\n\n    def add(self, x: int) -> None:\n        if x not in self:\n            bisect.insort(self._items, x)\n\n    def __len__(self) -> int:\n        return len(self._items)",
+      "check": "assert seen == {\"the\", \"cat\", \"saw\", \"other\"}\nassert both == {2, 3} and either == {1, 2, 3, 4} and only_a == {1}\nassert try_add(set(), (1, 2)) and not try_add(set(), [1, 2])\ns = SortedListSet()\nfor v in (5, 1, 5, 3, 1):\n    s.add(v)\nassert len(s) == 3 and 3 in s and 4 not in s"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "CPython",
+      "where": "set and frozenset (Objects/setobject.c) are open-addressing hash tables that store keys only."
+    },
+    {
+      "system": "Java",
+      "where": "HashSet is backed by a HashMap whose values are a shared dummy object; TreeSet is backed by a TreeMap, a red-black tree."
+    },
+    {
+      "system": "C++",
+      "where": "std::unordered_set is a hash table; std::set is an ordered set, a red-black tree in libstdc++."
+    },
+    {
+      "system": "Redis",
+      "where": "The Set type (SADD, SISMEMBER, SINTER) is stored as an intset for small all-integer sets and as a hash table otherwise."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "equality",
+      "role": "The definition of when two elements are the same, with a hash or an order consistent with it."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "chained-hash-table",
+      "role": "The usual representation: O(1) average add, remove and membership."
+    },
+    {
+      "id": "red-black-tree",
+      "role": "Ordered representation: O(log n) operations plus sorted iteration."
+    },
+    {
+      "id": "bit-array",
+      "role": "Representation for small integers in a dense range: one bit per possible element."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add",
+      "time": "O(1) average",
+      "note": "Hash table; O(n) worst case on collisions. O(log n) for a balanced tree."
+    },
+    {
+      "name": "remove",
+      "time": "O(1) average"
+    },
+    {
+      "name": "contains",
+      "time": "O(1) average"
+    },
+    {
+      "name": "union, intersection, difference",
+      "time": "O(n + m)",
+      "note": "Hash version: iterate one set and probe the other; intersection is O(min(n, m))."
+    }
+  ],
+  "space": "O(n)",
+  "advantages": [
+    "Membership test in O(1) on average, versus O(n) for scanning a list.",
+    "Duplicates are removed by construction, with no extra check by the caller.",
+    "Set algebra (union, intersection, difference) states intent directly and runs in linear time."
+  ],
+  "disadvantages": [
+    "Hash sets iterate in an unspecified order that can change between runs or after a resize.",
+    "Elements must be hashable and must not change while stored, or the set loses them.",
+    "Stores whole elements: for an approximate membership test over billions of items a Bloom filter uses a fraction of the memory."
+  ],
+  "often_used_with": [
+    {
+      "id": "breadth-first-search",
+      "why": "The visited set ensures each vertex is enqueued once."
+    },
+    {
+      "id": "depth-first-search",
+      "why": "The visited set stops DFS from looping on cycles."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "multiset",
+      "difference": "A set keeps each element at most once; a multiset counts how many copies were added."
+    },
+    {
+      "id": "map",
+      "difference": "A set stores keys only; a map attaches a value to each key. A hash set is often literally a hash map with ignored values."
+    },
+    {
+      "id": "bloom-filter",
+      "difference": "A set answers membership exactly and can list its elements; a Bloom filter answers 'maybe present' with false positives and cannot list or remove."
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "id": "rope",
+  "name": "Rope",
+  "aliases": [
+    "cord"
+  ],
+  "family": "content-trees",
+  "level": "concrete",
+  "definition": "A binary tree that represents one long string: the leaves hold short string fragments, each internal node holds its weight (the length of the text in its left subtree), and the string is the left-to-right concatenation of the leaves. Indexing, splitting and concatenation follow one root-to-leaf path instead of copying characters.",
+  "diagnosis": "The tree is the text: in-order leaves spell the string, and the left-subtree length at each node locates any index in O(depth). Concatenation makes a new root over two ropes without touching their characters.",
+  "choose_when": "An editor or document model makes many inserts and deletes in the middle of very long text, or keeps many versions of a text that share most of their content (undo history, snapshots for a background thread).",
+  "analogies": [
+    {
+      "title": "A scroll of glued strips",
+      "text": "A long text is written on strips glued end to end, and a tag at each joint says how many letters lie to its left. Inserting a sentence glues a new strip in at a joint; finding letter 5000 follows the tags instead of counting letters.",
+      "breaks": "Glued strips form a flat sequence; a rope nests its joints in a tree, which is what bounds the number of tags read to the depth."
+    },
+    {
+      "title": "Coupling railway carriages",
+      "text": "Joining two trains couples the last carriage of one to the first of the other; no seat is moved. Splitting a train uncouples at one joint.",
+      "breaks": "A real train is a line; a rope is a tree, and after many couplings it must be rebalanced or lookups get slower."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Rope =\n  | { kind: \"leaf\"; text: string }\n  | { kind: \"node\"; left: Rope; right: Rope; weight: number };\n\nconst leaf = (text: string): Rope => ({ kind: \"leaf\", text });\n\nconst length = (r: Rope): number =>\n  r.kind === \"leaf\" ? r.text.length : r.weight + length(r.right);\n\n// O(1) besides measuring the left side: no characters are copied.\nconst concat = (left: Rope, right: Rope): Rope =>\n  ({ kind: \"node\", left, right, weight: length(left) });\n\nfunction charAt(r: Rope, i: number): string {\n  while (r.kind === \"node\") {\n    if (i < r.weight) {\n      r = r.left;\n    } else {\n      i -= r.weight;\n      r = r.right;\n    }\n  }\n  return r.text[i];\n}\n\n// [first i characters, the rest]; untouched subtrees are shared.\nfunction split(r: Rope, i: number): [Rope, Rope] {\n  if (r.kind === \"leaf\") {\n    return [leaf(r.text.slice(0, i)), leaf(r.text.slice(i))];\n  }\n  if (i < r.weight) {\n    const [a, b] = split(r.left, i);\n    return [a, concat(b, r.right)];\n  }\n  const [a, b] = split(r.right, i - r.weight);\n  return [concat(r.left, a), b];\n}\n\nfunction insert(r: Rope, i: number, text: string): Rope {\n  const [a, b] = split(r, i);\n  return concat(concat(a, leaf(text)), b);\n}\n\nconst toText = (r: Rope): string =>\n  r.kind === \"leaf\" ? r.text : toText(r.left) + toText(r.right);",
+      "check": "let r = concat(leaf('Hello, '), leaf('world'));\nconst v1 = r;\nr = insert(r, 7, 'big ');\nif (toText(r) !== 'Hello, big world') throw new Error(toText(r));\nif (toText(v1) !== 'Hello, world') throw new Error('old version changed');\nlet s = 'Hello, big world';\nfor (let k = 0; k < 40; k++) {\n  const at = (k * 7) % (s.length + 1);\n  r = insert(r, at, 'x' + k); s = s.slice(0, at) + 'x' + k + s.slice(at);\n}\nif (toText(r) !== s || length(r) !== s.length) throw new Error('inserts diverged');\nfor (let i = 0; i < s.length; i++) if (charAt(r, i) !== s[i]) throw new Error('charAt ' + i);",
+      "note": "Unbalanced for brevity; real ropes rebalance (by Fibonacci-length rules or as a B-tree) to keep the depth O(log n)."
+    },
+    {
+      "language": "python",
+      "code": "from __future__ import annotations\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Node:\n    left: Rope\n    right: Rope\n    weight: int  # length of the left subtree's text\n\n\nRope = str | Node  # a leaf is a plain string fragment\n\n\ndef length(r: Rope) -> int:\n    return len(r) if isinstance(r, str) else r.weight + length(r.right)\n\n\ndef concat(a: Rope, b: Rope) -> Rope:\n    return Node(a, b, length(a))\n\n\ndef char_at(r: Rope, i: int) -> str:\n    while isinstance(r, Node):\n        if i < r.weight:\n            r = r.left\n        else:\n            i, r = i - r.weight, r.right\n    return r[i]\n\n\ndef split(r: Rope, i: int) -> tuple[Rope, Rope]:\n    if isinstance(r, str):\n        return r[:i], r[i:]\n    if i < r.weight:\n        a, b = split(r.left, i)\n        return a, concat(b, r.right)\n    a, b = split(r.right, i - r.weight)\n    return concat(r.left, a), b\n\n\ndef text(r: Rope) -> str:\n    return r if isinstance(r, str) else text(r.left) + text(r.right)",
+      "check": "r = concat(concat(\"The quick \", \"brown \"), concat(\"fox \", \"jumps\"))\nassert text(r) == \"The quick brown fox jumps\"\na, b = split(r, 13)\nassert (text(a), text(b)) == (\"The quick bro\", \"wn fox jumps\")\nr2 = concat(concat(a, \"WN\"), b)\nassert text(r2) == \"The quick broWNwn fox jumps\"\nassert text(r) == \"The quick brown fox jumps\"\nassert all(char_at(r2, i) == text(r2)[i] for i in range(length(r2)))"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "libstdc++",
+      "where": "The SGI extension __gnu_cxx::rope in <ext/rope> stores strings as balanced trees of fragments with reference-counted sharing."
+    },
+    {
+      "system": "Helix editor",
+      "where": "Text buffers are held in the Ropey crate, a B-tree rope whose nodes also cache character and line counts."
+    },
+    {
+      "system": "xi-editor",
+      "where": "The xi-rope crate stores the buffer as a persistent B-tree rope; edits produce a new rope that shares unchanged nodes."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Each leaf is a short contiguous fragment: an array of code units."
+    },
+    {
+      "id": "pointer",
+      "role": "Internal nodes link to their two subtrees, which other versions may share."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "The weight stored at each internal node, the length of its left subtree."
+    }
+  ],
+  "operations": [
+    {
+      "name": "index (char at i)",
+      "time": "O(log n)",
+      "note": "O(depth); log n only while the tree is balanced."
+    },
+    {
+      "name": "concatenate",
+      "time": "O(1)",
+      "note": "New root over both ropes; O(log n) if rebalancing follows."
+    },
+    {
+      "name": "split at i",
+      "time": "O(log n)",
+      "note": "Copies one path; every other node is shared."
+    },
+    {
+      "name": "insert or delete in the middle",
+      "time": "O(log n)",
+      "note": "Split, then concatenate."
+    },
+    {
+      "name": "flatten to a string",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(n): the characters plus one node per fragment",
+  "advantages": [
+    "Inserting or deleting in the middle of a text of n characters costs O(log n), not the O(n) shift of a flat string.",
+    "Persistent by construction: old versions share every untouched subtree, so undo snapshots are nearly free.",
+    "Nodes can cache extra counts (lines, UTF-16 units) to answer 'line 400 starts where?' in O(log n)."
+  ],
+  "disadvantages": [
+    "Reading character i costs O(log n) where a flat string costs O(1).",
+    "Small texts pay pointer and node overhead that a flat string avoids; most ropes keep leaves of hundreds of bytes for that reason.",
+    "Without rebalancing, repeated edits at one end degrade lookups toward O(number of fragments)."
+  ],
+  "often_used_with": [
+    {
+      "id": "memento",
+      "why": "Undo states can be stored as whole ropes because each snapshot shares all unchanged nodes with the previous one."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "string",
+      "difference": "A string is one contiguous block of code units with O(1) indexing and O(n) middle inserts; a rope is a tree of such blocks that reverses both costs."
+    }
+  ]
+}

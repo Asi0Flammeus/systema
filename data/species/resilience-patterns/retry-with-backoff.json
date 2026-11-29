@@ -1,0 +1,109 @@
+{
+  "id": "retry-with-backoff",
+  "name": "Retry with backoff",
+  "aliases": [
+    "exponential backoff",
+    "backoff and jitter"
+  ],
+  "family": "resilience-patterns",
+  "level": "pattern",
+  "tags": [
+    "resilience",
+    "technique"
+  ],
+  "definition": "Re-running a failed operation after a wait that grows with each attempt, typically base times 2 to the power of the attempt number, capped at a maximum and randomized (jitter), until it succeeds, the error is classified as permanent, or an attempt or time budget runs out.",
+  "diagnosis": "The delay grows between attempts and is randomized, so many clients retrying the same outage spread out instead of returning in synchronized waves; a plain retry loop uses a fixed or zero delay.",
+  "choose_when": "A call fails intermittently for reasons that clear by themselves (timeouts, throttling, a restarting server) and repeating it is safe because the operation is idempotent.",
+  "analogies": [
+    {
+      "title": "Redialing a busy line",
+      "text": "You call (attempt), get a busy tone (transient failure), wait a little and redial, waiting longer after each busy tone and giving up after a few tries (attempt budget).",
+      "breaks": "A person's waits are roughly random already; a program without jitter retries at exactly the same instants as every other client."
+    },
+    {
+      "title": "Knocking at a door",
+      "text": "Knock, wait, knock again a bit later, and later again; you stop if a sign says 'moved away' (a permanent error, not worth retrying).",
+      "breaks": "Knocking costs the house nothing; retries add load to a service that may be failing because it is overloaded."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type RetryOptions = {\n  attempts: number; // total tries, including the first\n  baseMs: number;\n  capMs: number;\n  retryable: (error: unknown) => boolean;\n  sleep: (ms: number) => Promise<void>;\n  random: () => number; // uniform in [0, 1)\n};\n\nasync function retry<T>(op: () => Promise<T>, o: RetryOptions) {\n  for (let attempt = 0; ; attempt++) {\n    try {\n      return await op();\n    } catch (error) {\n      const last = attempt + 1 >= o.attempts;\n      if (last || !o.retryable(error)) throw error;\n      const ceiling = Math.min(o.capMs, o.baseMs * 2 ** attempt);\n      await o.sleep(o.random() * ceiling); // \"full jitter\"\n    }\n  }\n}\n\nconst realSleep = (ms: number) =>\n  new Promise<void>((resolve) => setTimeout(resolve, ms));",
+      "check": "const waits: number[] = [];\nconst fake = {\n  baseMs: 100, capMs: 300, retryable: (e: unknown) => e !== \"fatal\",\n  sleep: async (ms: number) => { waits.push(ms); }, random: () => 0.5,\n};\nlet calls = 0;\nconst flaky = async () => { if (++calls < 4) throw \"busy\"; return \"ok\"; };\nconst got = await retry(flaky, { ...fake, attempts: 5 });\nif (got !== \"ok\" || calls !== 4) throw new Error(got + calls);\nif (waits.join() !== \"50,100,150\") throw new Error(\"waits \" + waits);\nlet threw = \"\";\ncalls = 0;\nawait retry(flaky, { ...fake, attempts: 2 }).catch((e) => (threw = e));\nif (threw !== \"busy\" || calls !== 2) throw new Error(\"budget \" + calls);\ncalls = 0;\nconst fatal = async () => { calls++; throw \"fatal\"; };\nawait retry(fatal, { ...fake, attempts: 5 }).catch(() => {});\nif (calls !== 1) throw new Error(\"permanent errors must not retry\");",
+      "note": "Sleep and randomness are injected so tests run on a fake clock; production passes realSleep and Math.random."
+    },
+    {
+      "language": "python",
+      "code": "import random\nimport time\nfrom collections.abc import Callable\nfrom typing import TypeVar\n\nT = TypeVar(\"T\")\n\n\nclass Transient(Exception):\n    \"\"\"Errors worth retrying: timeouts, 429, 503.\"\"\"\n\n\ndef retry(\n    op: Callable[[], T],\n    attempts: int = 5,\n    base: float = 0.1,\n    cap: float = 10.0,\n    sleep: Callable[[float], None] = time.sleep,\n    rand: Callable[[], float] = random.random,\n) -> T:\n    for attempt in range(attempts):\n        try:\n            return op()\n        except Transient:\n            if attempt + 1 == attempts:\n                raise\n            sleep(rand() * min(cap, base * 2**attempt))  # full jitter\n    raise ValueError(\"attempts must be at least 1\")",
+      "check": "waits = []\ncalls = [0]\ndef flaky():\n    calls[0] += 1\n    if calls[0] < 4:\n        raise Transient()\n    return \"ok\"\nr = retry(flaky, base=1, cap=3, sleep=waits.append, rand=lambda: 0.5)\nassert r == \"ok\" and waits == [0.5, 1.0, 1.5], waits\ncalls[0] = 0\ntry:\n    retry(flaky, attempts=2, sleep=lambda s: None)\n    raise AssertionError(\"should give up\")\nexcept Transient:\n    assert calls[0] == 2\nbad_calls = []\ndef bad():\n    bad_calls.append(1)\n    raise KeyError(\"permanent\")\ntry:\n    retry(bad, sleep=lambda s: None)\nexcept KeyError:\n    assert bad_calls == [1], \"permanent errors must not retry\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "AWS SDKs",
+      "where": "The standard retry mode retries throttling and transient errors up to 3 attempts by default with exponential backoff and jitter, as described in the AWS Architecture Blog post 'Exponential Backoff And Jitter'."
+    },
+    {
+      "system": "gRPC",
+      "where": "The retryPolicy in a service config sets maxAttempts, initialBackoff, maxBackoff, backoffMultiplier and retryableStatusCodes; the actual delay is randomized below the current backoff."
+    },
+    {
+      "system": "Ethernet",
+      "where": "CSMA/CD truncated binary exponential backoff: after the n-th collision a station waits a random number of slot times in 0 to 2^min(n,10) - 1, giving up after 16 attempts."
+    },
+    {
+      "system": "Kubernetes",
+      "where": "A crashing container is restarted with an exponential back-off delay (10 s, 20 s, 40 s, ...) capped at five minutes, shown as CrashLoopBackOff."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "exponential growth",
+      "role": "The delay ceiling doubles per attempt, so total waiting grows fast while the number of calls stays small."
+    },
+    {
+      "term": "pseudo-random number generator",
+      "role": "Jitter that decorrelates clients which failed at the same moment."
+    },
+    {
+      "term": "error classification",
+      "role": "Decides which failures are transient and worth another attempt."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "Turns brief outages into small delays instead of user-visible errors.",
+    "Jitter spreads retries of many clients over time, avoiding the synchronized waves that keep an overloaded service down.",
+    "The attempt cap bounds the extra load: at most attempts times the normal call volume."
+  ],
+  "disadvantages": [
+    "Retrying a non-idempotent operation (a payment) after a lost response can perform it twice.",
+    "Retries at several layers multiply: 3 tries at each of 3 layers is 27 calls to the bottom service.",
+    "Latency for a failing call grows to the sum of all waits before the caller learns it failed."
+  ],
+  "often_used_with": [
+    {
+      "id": "idempotency-key",
+      "why": "Sending the same key on every attempt makes retrying a side-effecting call safe."
+    },
+    {
+      "id": "circuit-breaker",
+      "why": "The breaker stops retries entirely once a dependency is clearly down, instead of each caller backing off alone."
+    },
+    {
+      "id": "token-bucket",
+      "why": "Retry budgets are often a token bucket, allowing retries only while tokens remain."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "circuit-breaker",
+      "difference": "Backoff decides when one caller tries again; a circuit breaker decides whether anyone calls at all, based on failures shared across callers."
+    },
+    {
+      "id": "debounce",
+      "difference": "Debounce delays a call until requests stop arriving and collapses them into one; backoff repeats one failed call after growing delays."
+    }
+  ]
+}

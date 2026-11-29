@@ -1,0 +1,121 @@
+{
+  "id": "suffix-array",
+  "name": "Suffix array",
+  "aliases": [
+    "SA"
+  ],
+  "family": "string-indexes",
+  "level": "concrete",
+  "tags": [
+    "string"
+  ],
+  "definition": "For a text of length n, the array of the n starting positions of its suffixes, sorted in lexicographic order of the suffixes. Every occurrence of a pattern is the start of a suffix beginning with it, and those suffixes form one contiguous block of the array.",
+  "diagnosis": "It indexes one text, not a set of keys: the entries are offsets into that text, sorted by the suffix starting there, so any substring query becomes a binary search over n integers.",
+  "choose_when": "You search one large fixed text (a genome, a corpus, a binary) for many different patterns, and a suffix tree would take too much memory.",
+  "analogies": [
+    {
+      "title": "Concordance of a book",
+      "text": "A concordance lists, in alphabetical order, every place in the text where a phrase starts, with its page and line. Finding a phrase means a lookup in alphabetical order, then reading all adjacent entries.",
+      "breaks": "A concordance lists only words; a suffix array has one entry for every character position."
+    },
+    {
+      "title": "Card index of every starting point",
+      "text": "Write on a card the position of every character in a long scroll, and sort the cards by what the scroll says from that point on. All cards for passages starting with 'ana' end up next to each other in the box.",
+      "breaks": "The cards hold only the position number, not the text; comparing two cards means reading the scroll from both points."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Prefix doubling: rank suffixes by their first 2k characters,\n// then by the first 4k, using pairs of known ranks.\nfunction suffixArray(s: string): number[] {\n  const n = s.length;\n  const sa = Array.from({ length: n }, (_, i) => i);\n  let rank = sa.map((i) => s.charCodeAt(i));\n  for (let k = 1; n > 0; k *= 2) {\n    const second = (i: number) => (i + k < n ? rank[i + k] : -1);\n    const cmp = (a: number, b: number) =>\n      rank[a] - rank[b] || second(a) - second(b);\n    sa.sort(cmp);\n    const next = new Array<number>(n);\n    next[sa[0]] = 0;\n    for (let i = 1; i < n; i++) {\n      next[sa[i]] = next[sa[i - 1]] + (cmp(sa[i - 1], sa[i]) < 0 ? 1 : 0);\n    }\n    rank = next;\n    if (rank[sa[n - 1]] === n - 1) break; // all ranks distinct\n  }\n  return sa;\n}\n\n// Suffixes starting with p are one block; find its two ends.\nfunction occurrences(s: string, sa: number[], p: string): number[] {\n  const bound = (inclusive: boolean): number => {\n    let lo = 0;\n    let hi = sa.length;\n    while (lo < hi) {\n      const mid = (lo + hi) >> 1;\n      const head = s.slice(sa[mid], sa[mid] + p.length);\n      if (head < p || (inclusive && head === p)) lo = mid + 1;\n      else hi = mid;\n    }\n    return lo;\n  };\n  return sa.slice(bound(false), bound(true)).sort((a, b) => a - b);\n}",
+      "check": "if (suffixArray(\"banana\").join() !== \"5,3,1,0,4,2\") throw new Error(\"banana\");\nif (suffixArray(\"\").length !== 0 || suffixArray(\"a\").join() !== \"0\") {\n  throw new Error(\"edge\");\n}\nconst text = \"abracadabra\";\nconst sa = suffixArray(text);\nif (occurrences(text, sa, \"abra\").join() !== \"0,7\") throw new Error(\"abra\");\nif (occurrences(text, sa, \"a\").length !== 5) throw new Error(\"a\");\nif (occurrences(text, sa, \"z\").length !== 0) throw new Error(\"z\");\nlet seed = 7;\nfor (let trial = 0; trial < 30; trial++) {\n  let s = \"\";\n  for (let i = 0; i < 40; i++) {\n    seed = (seed * 1103515245 + 12345) % 2147483648;\n    s += \"ab\"[seed % 2];\n  }\n  const naive = Array.from(s, (_, i) => i)\n    .sort((a, b) => (s.slice(a) < s.slice(b) ? -1 : 1));\n  if (suffixArray(s).join() !== naive.join()) throw new Error(\"vs naive \" + s);\n}",
+      "note": "Prefix doubling with a comparison sort is O(n log^2 n); SA-IS and DC3 build the array in O(n)."
+    },
+    {
+      "language": "python",
+      "code": "import bisect\n\n\ndef suffix_array(s: str) -> list[int]:\n    n = len(s)\n    sa = list(range(n))\n    rank = [ord(c) for c in s]\n    k = 1\n    while n:\n        # Sort by (rank of first k chars, rank of the next k chars).\n        key = [(rank[i], rank[i + k] if i + k < n else -1)\n               for i in range(n)]\n        sa.sort(key=key.__getitem__)\n        rank = [0] * n\n        for a, b in zip(sa, sa[1:]):\n            rank[b] = rank[a] + (key[a] != key[b])\n        if rank[sa[-1]] == n - 1:  # all ranks distinct\n            break\n        k *= 2\n    return sa\n\n\ndef occurrences(s: str, sa: list[int], p: str) -> list[int]:\n    # Suffixes cut to len(p) are sorted too, so bisect works on them.\n    def head(i: int) -> str:\n        return s[i:i + len(p)]\n\n    lo = bisect.bisect_left(sa, p, key=head)\n    hi = bisect.bisect_right(sa, p, key=head)\n    return sorted(sa[lo:hi])",
+      "check": "assert suffix_array(\"banana\") == [5, 3, 1, 0, 4, 2]\nassert suffix_array(\"\") == [] and suffix_array(\"a\") == [0]\ntext = \"abracadabra\"\nsa = suffix_array(text)\nassert occurrences(text, sa, \"abra\") == [0, 7]\nassert len(occurrences(text, sa, \"a\")) == 5\nassert occurrences(text, sa, \"z\") == []\nseed = 7\nfor _ in range(30):\n    chars = []\n    for _ in range(40):\n        seed = (seed * 1103515245 + 12345) % 2147483648\n        chars.append(\"ab\"[seed % 2])\n    s = \"\".join(chars)\n    assert suffix_array(s) == sorted(range(len(s)), key=lambda i: s[i:])",
+      "note": "bisect with key= needs Python 3.10 or later."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Go standard library",
+      "where": "index/suffixarray builds a suffix array of a byte slice (with SA-IS since Go 1.13) and answers Lookup and FindAllIndex by binary search."
+    },
+    {
+      "system": "bzip2",
+      "where": "blocksort.c sorts all rotations of each block to compute the Burrows-Wheeler transform, the same order a suffix array gives."
+    },
+    {
+      "system": "BWA and Bowtie",
+      "where": "These DNA read aligners search an FM-index, whose Burrows-Wheeler transform and sampled offsets are derived from the suffix array of the reference genome."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Holds the n suffix start offsets in sorted order."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "Each entry is an offset into the text (32 or 64 bits)."
+    },
+    {
+      "id": "string",
+      "role": "The indexed text; entries mean nothing without it."
+    },
+    {
+      "id": "binary-search",
+      "role": "Finds the block of suffixes that start with the pattern."
+    }
+  ],
+  "operations": [
+    {
+      "name": "build",
+      "time": "O(n log^2 n)",
+      "note": "Prefix doubling with comparison sorts; O(n log n) with radix sort, O(n) with SA-IS or DC3."
+    },
+    {
+      "name": "count occurrences of a pattern",
+      "time": "O(m log n)",
+      "note": "Two binary searches, each comparing up to m characters; O(m + log n) with an LCP array."
+    },
+    {
+      "name": "list occurrences",
+      "time": "O(m log n + k)",
+      "note": "k is the number of occurrences."
+    }
+  ],
+  "space": "O(n) integers: 4n or 8n bytes on top of the text",
+  "advantages": [
+    "One flat integer array: 4 bytes per character with 32-bit offsets, against roughly 10 to 20 for a suffix tree.",
+    "Answers any substring query on the text, not just whole-key or prefix queries.",
+    "Sequential layout makes it cheap to store on disk or memory-map."
+  ],
+  "disadvantages": [
+    "Static: appending to the text generally requires rebuilding the array.",
+    "Each binary-search step compares strings, so a query is O(m log n) without an auxiliary LCP array.",
+    "Built for one text; indexing a set of documents means concatenating them with separators."
+  ],
+  "often_used_with": [
+    {
+      "id": "binary-search",
+      "why": "Every pattern query is a pair of binary searches over the sorted suffixes."
+    },
+    {
+      "id": "string",
+      "why": "The array is meaningless without the text it indexes."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "trie",
+      "difference": "A trie indexes a set of separate keys by their prefixes; a suffix array indexes every substring of a single text, as sorted suffix offsets."
+    },
+    {
+      "id": "knuth-morris-pratt",
+      "difference": "KMP scans the whole text in O(n + m) for one pattern with no index; a suffix array is built once and then answers each pattern in O(m log n) without rescanning."
+    }
+  ]
+}

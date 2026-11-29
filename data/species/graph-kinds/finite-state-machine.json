@@ -1,0 +1,117 @@
+{
+  "id": "finite-state-machine",
+  "name": "Finite-state machine",
+  "aliases": [
+    "finite automaton",
+    "FSM",
+    "state machine"
+  ],
+  "family": "graph-kinds",
+  "level": "concrete",
+  "definition": "A finite set of states, a finite set of inputs (events or symbols), a transition table mapping (state, input) to the next state, and a start state, plus a set of accepting states when the machine recognises strings. Running it means reading inputs one at a time and replacing the current state with the table's entry; the current state is its only memory.",
+  "diagnosis": "Finite memory: the next state is a function of the current state and the current input only, read from an explicit table. The machine is data (the table) driven by one generic step function, which is what separates it from the State pattern's class per state.",
+  "choose_when": "Behaviour depends on a small fixed set of modes with explicit allowed transitions, such as a protocol handshake, a lexer or regex matcher, an order or ticket lifecycle, a UI flow, and any undeclared transition must be detected as an error.",
+  "analogies": [
+    {
+      "title": "Coin turnstile",
+      "text": "Two states, locked and unlocked; a coin moves locked to unlocked, a push moves unlocked to locked, and a push while locked leaves it locked. The arm's position is the whole memory.",
+      "breaks": "A turnstile acts on the world by itself; an FSM only changes state, and actions must be attached to transitions by the program that runs it."
+    },
+    {
+      "title": "Board game with printed arrows",
+      "text": "Your token's square is the state, the card you draw is the input, and the arrow printed on the square for that card is the transition. Two players on the same square react identically to the same card.",
+      "breaks": "A game board may let a player choose among arrows; a deterministic FSM has exactly one entry per state and input (a nondeterministic one allows several)."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type State = \"cart\" | \"paid\" | \"shipped\" | \"delivered\" | \"cancelled\";\ntype Event = \"pay\" | \"ship\" | \"deliver\" | \"cancel\";\n\n// The machine is the table; missing entries are illegal transitions.\nconst transitions: Record<State, Partial<Record<Event, State>>> = {\n  cart: { pay: \"paid\", cancel: \"cancelled\" },\n  paid: { ship: \"shipped\", cancel: \"cancelled\" },\n  shipped: { deliver: \"delivered\" },\n  delivered: {},\n  cancelled: {},\n};\n\nclass Machine<S extends string, E extends string> {\n  constructor(private table: Record<S, Partial<Record<E, S>>>,\n              public state: S) {}\n\n  can(event: E): boolean {\n    return this.table[this.state][event] !== undefined;\n  }\n\n  send(event: E): S {\n    const next = this.table[this.state][event];\n    if (next === undefined) {\n      throw new Error(`no transition ${this.state} --${event}-->`);\n    }\n    this.state = next;\n    return next;\n  }\n}\n\nconst order = new Machine<State, Event>(transitions, \"cart\");",
+      "check": "order.send('pay'); order.send('ship');\nif (order.can('cancel')) throw new Error('shipped order should not cancel');\nlet threw = false;\ntry { order.send('pay'); } catch { threw = true; }\nif (!threw || order.state !== 'shipped') throw new Error('illegal transition not refused');\nif (order.send('deliver') !== 'delivered') throw new Error('deliver');\nconst o2 = new Machine<State, Event>(transitions, 'cart');\nif (o2.send('cancel') !== 'cancelled' || o2.can('pay')) throw new Error('cancel path');"
+    },
+    {
+      "language": "python",
+      "code": "# A recogniser (DFA): binary numerals whose value is divisible by 3.\n# State r is the value read so far modulo 3; reading bit b gives 2r + b.\nSTART = 0\nACCEPTING = {0}\nTABLE = {\n    (0, \"0\"): 0, (0, \"1\"): 1,\n    (1, \"0\"): 2, (1, \"1\"): 0,\n    (2, \"0\"): 1, (2, \"1\"): 2,\n}\n\n\ndef accepts(word: str) -> bool:\n    state = START\n    for symbol in word:\n        key = (state, symbol)\n        if key not in TABLE:\n            return False  # no transition: reject\n        state = TABLE[key]\n    return state in ACCEPTING",
+      "check": "for n in range(200):\n    assert accepts(format(n, \"b\")) == (n % 3 == 0), n\nassert not accepts(\"102\")\nassert accepts(\"\")"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "TCP",
+      "where": "RFC 793 specifies a connection as a state machine: CLOSED, LISTEN, SYN-SENT, SYN-RECEIVED, ESTABLISHED, FIN-WAIT-1, FIN-WAIT-2, CLOSE-WAIT, CLOSING, LAST-ACK, TIME-WAIT, with transitions on segments and calls."
+    },
+    {
+      "system": "RE2",
+      "where": "Google's regex library compiles a pattern to an automaton and matches with a lazily built DFA, which guarantees time linear in the input."
+    },
+    {
+      "system": "XState",
+      "where": "The JavaScript library defines machines and statecharts as configuration objects of states and on-event transitions, interpreted by a generic actor."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "enum-tag",
+      "role": "States and input symbols are small integers or tags drawn from finite sets."
+    },
+    {
+      "id": "matrix",
+      "role": "A dense transition table, states by inputs, each cell holding the next state."
+    },
+    {
+      "id": "map",
+      "role": "A sparse transition table keyed by (state, input) when most pairs are illegal."
+    }
+  ],
+  "operations": [
+    {
+      "name": "step (one input)",
+      "time": "O(1)",
+      "note": "One table lookup."
+    },
+    {
+      "name": "run over n inputs",
+      "time": "O(n)"
+    },
+    {
+      "name": "test whether an input is legal now",
+      "time": "O(1)"
+    },
+    {
+      "name": "minimise a DFA",
+      "time": "O(k s log s)",
+      "note": "Hopcroft's algorithm, s states and k input symbols."
+    }
+  ],
+  "space": "O(s k) for a dense table of s states and k inputs; O(number of transitions) for a sparse one",
+  "advantages": [
+    "Every legal transition is listed in one table, so illegal ones are detected rather than silently handled.",
+    "The table is data: it can be generated, drawn as a diagram, checked for unreachable states or loaded at run time.",
+    "Each step is one lookup, so a recogniser runs in time linear in the input with constant memory."
+  ],
+  "disadvantages": [
+    "The number of states grows multiplicatively when independent modes are combined (3 modes times 4 modes gives 12 states), which statecharts address with nesting and parallel regions.",
+    "It has no memory beyond the state, so it cannot recognise nested structure such as balanced parentheses.",
+    "Actions and guards live outside the table, so behaviour is split between the table and the code that runs it."
+  ],
+  "often_used_with": [
+    {
+      "id": "event-loop",
+      "why": "Events dequeued by the loop are fed one at a time into the machine's step function."
+    },
+    {
+      "id": "enum",
+      "why": "States and events are declared as enums so the table's keys are checked by the compiler."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "state-pattern",
+      "difference": "The State pattern gives each state its own class whose methods perform the transitions; an FSM is one table of transitions read by a single generic step function."
+    },
+    {
+      "id": "graph",
+      "difference": "A state diagram is a directed graph with edges labelled by inputs; what makes it a machine is the current state and the rule that each (state, input) has exactly one outgoing edge."
+    }
+  ]
+}

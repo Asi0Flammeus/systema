@@ -1,0 +1,121 @@
+{
+  "id": "stack",
+  "name": "Stack",
+  "aliases": [
+    "LIFO",
+    "last-in first-out stack",
+    "pushdown store"
+  ],
+  "family": "sequence-contracts",
+  "level": "abstract",
+  "definition": "An abstract collection with push, which adds an element, and pop, which removes and returns the element most recently pushed and not yet popped; peek reads that element without removing it. Nothing else may be taken out, and the contract says nothing about representation.",
+  "diagnosis": "Last in, first out: the only removable element is the newest one. Allowing removal of the oldest makes it a queue; allowing both ends makes it a deque.",
+  "choose_when": "Work must be finished in the reverse order it was started: nested brackets, undo, evaluating postfix expressions, or turning recursion into an explicit loop.",
+  "analogies": [
+    {
+      "title": "Stack of cafeteria trays",
+      "text": "Clean trays are put on top of the pile (push) and the next diner takes the top one (pop); the tray at the bottom waits until every tray above it is gone.",
+      "breaks": "A spring-loaded dispenser holds a limited number of trays; the contract itself has no capacity limit."
+    },
+    {
+      "title": "Browser back button",
+      "text": "Each page you open is pushed; Back pops the latest page and returns you to the one before it, never to an older page first.",
+      "breaks": "Browsers also keep a forward list, a second stack; one stack alone cannot redo."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "interface Stack<T> {\n  push(value: T): void;\n  pop(): T | undefined; // removes the most recently pushed\n  peek(): T | undefined;\n  readonly size: number;\n}\n\n// Over a dynamic array: the top is the end, so both are O(1).\nclass ArrayStack<T> implements Stack<T> {\n  private items: T[] = [];\n\n  get size(): number {\n    return this.items.length;\n  }\n\n  push(value: T): void {\n    this.items.push(value);\n  }\n\n  pop(): T | undefined {\n    return this.items.pop();\n  }\n\n  peek(): T | undefined {\n    return this.items[this.items.length - 1];\n  }\n}\n\n// The last bracket opened must be the first one closed.\nfunction balanced(text: string): boolean {\n  const pairs: Record<string, string> = { \")\": \"(\", \"]\": \"[\", \"}\": \"{\" };\n  const open = new ArrayStack<string>();\n  for (const ch of text) {\n    if (\"([{\".includes(ch)) open.push(ch);\n    else if (ch in pairs && open.pop() !== pairs[ch]) return false;\n  }\n  return open.size === 0;\n}",
+      "check": "const s = new ArrayStack<number>();\ns.push(1);\ns.push(2);\nif (s.peek() !== 2 || s.pop() !== 2 || s.pop() !== 1) throw new Error('lifo');\nif (s.pop() !== undefined || s.size !== 0) throw new Error('empty');\nif (!balanced('f(a[i], {b: (c)})')) throw new Error('balanced');\nif (balanced('(]') || balanced('((') || balanced(')')) {\n  throw new Error('unbalanced accepted');\n}"
+    },
+    {
+      "language": "python",
+      "code": "import operator\nfrom typing import Callable\n\nOPS: dict[str, Callable[[float, float], float]] = {\n    \"+\": operator.add, \"-\": operator.sub,\n    \"*\": operator.mul, \"/\": operator.truediv,\n}\n\n\ndef eval_rpn(tokens: list[str]) -> float:\n    \"\"\"Evaluate postfix notation; a Python list is the stack.\"\"\"\n    stack: list[float] = []\n    for tok in tokens:\n        if tok in OPS:\n            right = stack.pop()  # popped first: pushed last\n            left = stack.pop()\n            stack.append(OPS[tok](left, right))\n        else:\n            stack.append(float(tok))\n    if len(stack) != 1:\n        raise ValueError(\"malformed expression\")\n    return stack[0]",
+      "check": "assert eval_rpn(\"3 4 + 2 *\".split()) == 14\nassert eval_rpn(\"10 4 -\".split()) == 6  # order of operands kept\nassert eval_rpn(\"8 2 / 3 -\".split()) == 1\nfor bad in ([\"1\", \"2\"], [\"+\"]):\n    try:\n        eval_rpn(bad)\n    except (ValueError, IndexError):\n        pass\n    else:\n        raise AssertionError(bad)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "JVM",
+      "where": "Each method frame has an operand stack: iload pushes a local, iadd pops two ints and pushes their sum."
+    },
+    {
+      "system": "CPython",
+      "where": "The bytecode interpreter (Python/ceval.c) keeps a value stack per frame; LOAD_FAST pushes, BINARY_OP pops two operands and pushes the result."
+    },
+    {
+      "system": "x86-64",
+      "where": "The call stack grows down from RSP; PUSH, POP, CALL and RET move it, and each call frame is pushed on entry and popped on return."
+    },
+    {
+      "system": "Java",
+      "where": "The Deque interface (ArrayDeque) is the recommended stack; the legacy java.util.Stack extends the synchronized Vector."
+    }
+  ],
+  "primitives": [],
+  "fulfilled_by": [
+    {
+      "id": "dynamic-array",
+      "role": "The usual representation: push and pop at the end, amortized O(1)."
+    },
+    {
+      "id": "singly-linked-list",
+      "role": "Alternative representation: push and pop at the head, O(1) worst case, no reallocation."
+    }
+  ],
+  "operations": [
+    {
+      "name": "push",
+      "time": "O(1)",
+      "note": "Amortized over a dynamic array, worst case over a linked list."
+    },
+    {
+      "name": "pop",
+      "time": "O(1)"
+    },
+    {
+      "name": "peek",
+      "time": "O(1)"
+    }
+  ],
+  "space": "O(n)",
+  "advantages": [
+    "Every operation is O(1) on both standard representations.",
+    "Reverse order comes for free: popping everything yields the input reversed.",
+    "Matches nesting exactly, so it can check brackets, parse expressions and simulate recursion without the call stack's depth limit."
+  ],
+  "disadvantages": [
+    "Only the top element is reachable; reading the k-th from the top is outside the contract.",
+    "Unbounded pushes from a recursive or malicious input grow memory without limit (or overflow a fixed-size call stack).",
+    "Oldest items are served last, so under steady load old work can starve; a queue serves in arrival order."
+  ],
+  "often_used_with": [
+    {
+      "id": "depth-first-search",
+      "why": "Iterative DFS replaces recursion with an explicit stack of vertices to visit."
+    },
+    {
+      "id": "backtracking",
+      "why": "The current partial solution is a stack: extend with push, undo with pop."
+    },
+    {
+      "id": "recursion",
+      "why": "Each recursive call pushes a frame on the call stack; converting recursion to a loop means managing that stack yourself."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "queue",
+      "difference": "A stack removes the newest element (LIFO); a queue removes the oldest (FIFO)."
+    },
+    {
+      "id": "deque",
+      "difference": "A deque allows adding and removing at both ends; a stack exposes only one end."
+    },
+    {
+      "id": "cons-list",
+      "difference": "A cons list is one immutable representation of a stack (push is cons, pop is tail); stack is the contract alone."
+    }
+  ]
+}

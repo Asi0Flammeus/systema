@@ -1,0 +1,128 @@
+{
+  "id": "enum-tag",
+  "name": "Enum tag",
+  "aliases": [
+    "discriminant",
+    "tag",
+    "variant index"
+  ],
+  "family": "symbolic-atoms",
+  "level": "primitive",
+  "definition": "The small integer stored with a value to say which alternative of an enum or tagged union it holds. The compiler or the protocol assigns each declared alternative one integer, and the program compares integers instead of names.",
+  "diagnosis": "Its numbers carry no arithmetic meaning, only identity within a closed, declared set: only equality and switching are valid, which is what lets a compiler check a match for exhaustiveness. An integer that counts or measures is not a tag.",
+  "choose_when": "A value must say which of a fixed, small set of alternatives it is, cheaply enough to switch on: a token kind, a message type on the wire, the variant of a sum type.",
+  "analogies": [
+    {
+      "title": "Colour-coded folders",
+      "text": "Each folder colour announces what kind of document is inside before you open it: red for invoices, blue for contracts. The colour is the tag, the document is the payload, and the clerk's rule for each colour is the switch.",
+      "breaks": "Colours have no order; tags are integers, and an enum's integer values can leak into sorting or serialisation where the order was never meant to matter."
+    },
+    {
+      "title": "A cloakroom ticket",
+      "text": "The number on the ticket is not a quantity; it only picks one coat out of the rack. Adding two tickets together means nothing, exactly as adding two enum tags means nothing."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// The tag is a small integer; the names exist only in source code.\nconst Tag = { Circle: 0, Square: 1, Rect: 2 } as const;\n\ntype Shape =\n  | { tag: typeof Tag.Circle; r: number }\n  | { tag: typeof Tag.Square; side: number }\n  | { tag: typeof Tag.Rect; w: number; h: number };\n\nfunction area(s: Shape): number {\n  switch (s.tag) {\n    case Tag.Circle:\n      return Math.PI * s.r ** 2;\n    case Tag.Square:\n      return s.side ** 2;\n    case Tag.Rect:\n      return s.w * s.h;\n    default: {\n      const unreachable: never = s; // a new alternative fails here\n      return unreachable;\n    }\n  }\n}\n\n// On the wire: one tag byte, then the payload it announces.\nfunction encode(s: Shape): Uint8Array {\n  const out = new Uint8Array(9);\n  const view = new DataView(out.buffer);\n  out[0] = s.tag;\n  if (s.tag === Tag.Rect) {\n    view.setFloat32(1, s.w);\n    view.setFloat32(5, s.h);\n  } else {\n    view.setFloat64(1, s.tag === Tag.Circle ? s.r : s.side);\n  }\n  return out;\n}",
+      "check": "if (area({ tag: Tag.Rect, w: 2, h: 3 }) !== 6) throw new Error('rect');\nif (area({ tag: Tag.Square, side: 4 }) !== 16) throw new Error('square');\nif (Math.abs(area({ tag: Tag.Circle, r: 1 }) - Math.PI) > 1e-12) throw new Error('circle');\nconst wire = encode({ tag: Tag.Rect, w: 2, h: 3 });\nif (wire[0] !== 2 || wire[0].toString(2).padStart(8, '0') !== '00000010') throw new Error('tag byte');\nif (new DataView(wire.buffer).getFloat32(5) !== 3) throw new Error('payload');\nif (encode({ tag: Tag.Circle, r: 1 })[0] !== 0) throw new Error('circle tag');"
+    },
+    {
+      "language": "python",
+      "code": "import enum\nimport math\nimport struct\n\n\nclass Tag(enum.IntEnum):\n    CIRCLE = 0\n    SQUARE = 1\n    RECT = 2\n\n\ndef encode(tag: Tag, *payload: float) -> bytes:\n    return bytes([tag]) + struct.pack(f\">{len(payload)}d\", *payload)\n\n\ndef area(message: bytes) -> float:\n    tag = Tag(message[0])  # raises ValueError on an unknown tag\n    n = (len(message) - 1) // 8\n    values = struct.unpack(f\">{n}d\", message[1:])\n    match tag:\n        case Tag.CIRCLE:\n            return math.pi * values[0] ** 2\n        case Tag.SQUARE:\n            return values[0] ** 2\n        case Tag.RECT:\n            return values[0] * values[1]\n\n\nrect = encode(Tag.RECT, 2.0, 3.0)  # b\"\\x02\" followed by two float64",
+      "check": "assert rect[0] == 2 and len(rect) == 17\nassert area(rect) == 6.0\nassert area(encode(Tag.SQUARE, 4.0)) == 16.0\nassert abs(area(encode(Tag.CIRCLE, 1.0)) - math.pi) < 1e-12\ntry:\n    area(bytes([7]) + struct.pack(\">d\", 1.0))\n    raise AssertionError(\"unknown tag accepted\")\nexcept ValueError:\n    pass\nassert Tag(1) is Tag.SQUARE and int(Tag.RECT) == 2"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Rust",
+      "where": "Every enum value stores a discriminant; #[repr(u8)] fixes its integer type, std::mem::discriminant reads it, and the niche optimisation hides it in invalid patterns, so Option<&T> is pointer-sized."
+    },
+    {
+      "system": "C",
+      "where": "enum constants are int values (0, 1, 2 unless assigned), and a hand-written tagged union pairs such an enum field with a union."
+    },
+    {
+      "system": "OCaml",
+      "where": "Constant constructors are unboxed integers; constructors with arguments are heap blocks whose header holds an 8-bit tag numbering them."
+    },
+    {
+      "system": "Protocol Buffers",
+      "where": "An enum field is sent as its integer value, varint-encoded; a receiver keeps an unknown value instead of failing (open enums in proto3)."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "unsigned-integer",
+      "role": "The tag is a small unsigned integer, ceil(log2 k) bits wide for k alternatives, usually stored in a byte or an int."
+    }
+  ],
+  "operations": [
+    {
+      "name": "test which alternative",
+      "time": "O(1)",
+      "note": "One integer comparison."
+    },
+    {
+      "name": "switch over all alternatives",
+      "time": "O(1)",
+      "note": "Dense tags 0..k-1 compile to a jump table."
+    }
+  ],
+  "space": "1 byte (Rust default for small enums) to 4 bytes (C enum)",
+  "bit_layout": {
+    "width_bits": 8,
+    "width_note": "k alternatives need ceil(log2 k) bits. Rust stores the smallest integer that fits, C uses an int, and niche optimisation can hide the tag in spare bits of the payload.",
+    "fields": [
+      {
+        "name": "unused",
+        "bits": 6,
+        "meaning": "Zero: three alternatives need only 2 bits."
+      },
+      {
+        "name": "tag",
+        "bits": 2,
+        "meaning": "0 Circle, 1 Square, 2 Rect; 3 is invalid and must be rejected when decoding."
+      }
+    ],
+    "example": {
+      "value": "Rect (third of Circle, Square, Rect)",
+      "bits": "000000 10"
+    }
+  },
+  "advantages": [
+    "Switching on it is one comparison or one indexed jump, much cheaper than comparing names.",
+    "The set is closed, so a compiler (Rust match, TypeScript never) reports every switch that misses a new alternative.",
+    "Small: a byte usually suffices, and with niche optimisation it can cost no space at all."
+  ],
+  "disadvantages": [
+    "The integers become a contract once serialised: reordering or inserting alternatives changes the meaning of stored data.",
+    "A decoder must reject or preserve tags it does not know, or it reads the payload as the wrong type.",
+    "In C, an enum converts silently to int, so tags of unrelated enums can be compared or added without error."
+  ],
+  "often_used_with": [
+    {
+      "id": "tagged-union",
+      "why": "A tagged union is an enum tag plus a payload whose layout the tag selects."
+    },
+    {
+      "id": "finite-state-machine",
+      "why": "The current state of a state machine is stored as an enum tag and the transition table is indexed by it."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "enum",
+      "difference": "An enum is the type with its named alternatives; the enum tag is the integer that says at run time which alternative a value is."
+    },
+    {
+      "id": "tagged-union",
+      "difference": "The tagged union is the whole value, tag plus payload; the enum tag is only its discriminant field."
+    },
+    {
+      "id": "boolean",
+      "difference": "A boolean is the two-alternative case named false and true; an enum tag names any fixed number of alternatives, each with a meaningful name."
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+{
+  "id": "deque",
+  "name": "Deque",
+  "aliases": [
+    "double-ended queue"
+  ],
+  "family": "sequence-contracts",
+  "level": "abstract",
+  "definition": "An abstract sequence that allows adding and removing elements at both the front and the back, each in O(1). It generalizes both the stack and the queue, and does not by itself promise efficient insertion in the middle.",
+  "diagnosis": "Two open ends and no other: push and pop are allowed at front and back, but not at arbitrary positions, which is what separates it from a general list.",
+  "choose_when": "An algorithm adds or removes at both ends of one sequence, such as a sliding window, work stealing, or 0-1 breadth-first search.",
+  "analogies": [
+    {
+      "title": "Deck of cards held in one hand",
+      "text": "You can deal from the top or slide a card off the bottom, and put cards back on either side, but you do not pull cards from the middle.",
+      "breaks": "With a real deck you can still cut it in the middle; a deque's contract does not offer that."
+    },
+    {
+      "title": "Train platform with doors at both ends",
+      "text": "Passengers board and leave a carriage through the front or the rear door, never through the wall.",
+      "breaks": "Passengers choose freely; in a deque the program decides which end each element goes to."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class Deque<T> {\n  private slots: (T | undefined)[] = new Array(4);\n  private head = 0;\n  size = 0;\n  private slot(i: number): number {\n    return (this.head + i) % this.slots.length;\n  }\n\n  private growIfFull(): void {\n    if (this.size < this.slots.length) return;\n    const bigger = new Array<T | undefined>(this.slots.length * 2);\n    for (let i = 0; i < this.size; i++) bigger[i] = this.slots[this.slot(i)];\n    this.slots = bigger;\n    this.head = 0;\n  }\n\n  pushBack(v: T): void {\n    this.growIfFull();\n    this.slots[this.slot(this.size++)] = v;\n  }\n\n  pushFront(v: T): void {\n    this.growIfFull();\n    this.head = (this.head - 1 + this.slots.length) % this.slots.length;\n    this.slots[this.head] = v;\n    this.size++;\n  }\n\n  popFront(): T | undefined {\n    if (this.size === 0) return undefined;\n    const v = this.slots[this.head];\n    this.slots[this.head] = undefined;\n    this.head = this.slot(1);\n    this.size--;\n    return v;\n  }\n\n  popBack(): T | undefined {\n    if (this.size === 0) return undefined;\n    const i = this.slot(--this.size);\n    const v = this.slots[i];\n    this.slots[i] = undefined;\n    return v;\n  }\n}",
+      "check": "const d = new Deque<number>();\nfor (let i = 1; i <= 5; i++) d.pushBack(i);\nfor (let i = 0; i >= -4; i--) d.pushFront(i);\nif (d.size !== 10) throw new Error('size');\nconst front = [d.popFront(), d.popFront()];\nconst back = [d.popBack(), d.popBack()];\nif (front.join() !== '-4,-3' || back.join() !== '5,4') {\n  throw new Error(`${front} ${back}`);\n}\nconst rest: number[] = [];\nfor (let v = d.popFront(); v !== undefined; v = d.popFront()) rest.push(v);\nif (rest.join() !== '-2,-1,0,1,2,3') throw new Error('rest ' + rest);\nif (d.popBack() !== undefined) throw new Error('empty');",
+      "note": "Over a growable ring buffer: indices wrap modulo the capacity, which doubles when full, so every end operation is amortized O(1)."
+    },
+    {
+      "language": "python",
+      "code": "from collections import deque\n\n\ndef window_max(xs: list[int], k: int) -> list[int]:\n    \"\"\"Max of every length-k window in O(n): a monotonic deque.\"\"\"\n    idx: deque[int] = deque()  # values decrease front to back\n    out: list[int] = []\n    for i, x in enumerate(xs):\n        while idx and xs[idx[-1]] <= x:\n            idx.pop()  # can never be a window maximum again\n        idx.append(i)\n        if idx[0] <= i - k:\n            idx.popleft()  # front index left the window\n        if i >= k - 1:\n            out.append(xs[idx[0]])\n    return out\n\n\nd: deque[str] = deque([\"b\"])\nd.appendleft(\"a\")\nd.append(\"c\")\nd.rotate(1)  # last element moves to the front",
+      "check": "assert window_max([1, 3, -1, -3, 5, 3, 6, 7], 3) == [3, 3, 5, 5, 6, 7]\nassert window_max([4, 2], 1) == [4, 2]\nassert list(d) == [\"c\", \"a\", \"b\"]\nassert d.popleft() == \"c\" and d.pop() == \"b\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "CPython",
+      "where": "collections.deque (Modules/_collectionsmodule.c) is a doubly linked list of fixed blocks of 64 slots, O(1) at both ends."
+    },
+    {
+      "system": "C++",
+      "where": "std::deque keeps fixed-size chunks addressed through a map of chunk pointers, giving O(1) push at both ends and O(1) indexing."
+    },
+    {
+      "system": "Rust",
+      "where": "std::collections::VecDeque is a growable ring buffer."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.ArrayDeque is a resizable circular array implementing the Deque interface."
+    }
+  ],
+  "primitives": [],
+  "fulfilled_by": [
+    {
+      "id": "ring-buffer",
+      "role": "Growable circular array: O(1) amortized at both ends and O(1) indexing."
+    },
+    {
+      "id": "doubly-linked-list",
+      "role": "Linked representation: O(1) worst case at both ends, no indexing."
+    }
+  ],
+  "operations": [
+    {
+      "name": "push front or back",
+      "time": "O(1)",
+      "note": "Amortized over a growable ring buffer; worst case over a linked list."
+    },
+    {
+      "name": "pop front or back",
+      "time": "O(1)"
+    },
+    {
+      "name": "read i-th element",
+      "time": "O(1)",
+      "note": "Ring buffer and chunked layouts only; O(n) over a linked list, O(n / 64) block walk in CPython."
+    }
+  ],
+  "space": "O(n)",
+  "advantages": [
+    "One structure serves as a stack, a queue, or both at once.",
+    "Enables O(n) sliding-window minimum and maximum through a monotonic deque.",
+    "Array-backed versions keep elements in a few contiguous blocks, unlike a linked list."
+  ],
+  "disadvantages": [
+    "Insert or delete in the middle is outside the contract and costs O(n) in every common layout.",
+    "Array-backed versions wrap around, so the contents are not one contiguous slice.",
+    "A growable ring buffer has the same reallocation spike as a dynamic array."
+  ],
+  "often_used_with": [
+    {
+      "id": "sliding-window",
+      "why": "A monotonic deque of indices yields the window maximum or minimum in amortized O(1) per step."
+    },
+    {
+      "id": "breadth-first-search",
+      "why": "0-1 BFS pushes 0-weight edges to the front and 1-weight edges to the back of a deque."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "queue",
+      "difference": "A queue adds only at the back and removes only at the front; a deque allows both operations at both ends."
+    },
+    {
+      "id": "doubly-linked-list",
+      "difference": "Deque is the contract; a doubly linked list is one representation, which additionally allows O(1) removal of any held node."
+    },
+    {
+      "id": "ring-buffer",
+      "difference": "A ring buffer is a fixed-capacity layout; a deque is the double-ended contract that a growable ring buffer often implements."
+    }
+  ]
+}

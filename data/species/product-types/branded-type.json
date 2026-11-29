@@ -1,0 +1,114 @@
+{
+  "id": "branded-type",
+  "name": "Branded type",
+  "aliases": [
+    "newtype",
+    "opaque type",
+    "nominal type alias"
+  ],
+  "family": "product-types",
+  "level": "concrete",
+  "definition": "A type that has the same run-time representation as an existing base type but that the type checker treats as distinct, so a UserId cannot be passed where an OrderId or a plain string is expected. In structural type systems it is written as the base type intersected with a phantom 'brand' field that no real value carries; in nominal ones as a single-field wrapper (newtype) that the compiler erases.",
+  "diagnosis": "Zero run-time cost and zero extra information: the brand is a phantom, one-valued component, so the value set is the base type's, yet the compiler refuses to mix it with the base or another brand. Values are made only through a constructor function, which is where validation lives.",
+  "choose_when": "Several values share a representation (string ids, numbers in different units) and mixing them up is a real bug that the compiler should catch without a run-time wrapper.",
+  "analogies": [
+    {
+      "title": "Coloured banknotes of one paper",
+      "text": "Two currencies printed on identical paper differ only by their print; a cashier who reads the print refuses euros in a dollar till, though the paper is the same.",
+      "breaks": "The cashier checks at the till; brands exist only at compile time, so a value smuggled in by a cast or from JSON is not checked."
+    },
+    {
+      "title": "Stamped and unstamped form",
+      "text": "A form becomes valid when the office stamps it after checking it. Every stamped form is still the same paper, but only stamped ones are accepted at the next desk, and only the office has the stamp.",
+      "breaks": "A forger with the stamp, here an 'as' cast anywhere in the code, can stamp an unchecked form; a smart constructor only helps if casts are kept in one place."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "declare const brand: unique symbol;\ntype Brand<T, B extends string> = T & { readonly [brand]: B };\n\ntype UserId = Brand<string, \"UserId\">;\ntype OrderId = Brand<string, \"OrderId\">;\ntype Cents = Brand<number, \"Cents\">;\n\n// Smart constructors: the only place where a cast is allowed.\nfunction userId(raw: string): UserId {\n  if (!/^u_[a-z0-9]+$/.test(raw)) throw new Error(\"bad user id: \" + raw);\n  return raw as UserId;\n}\nfunction cents(amount: number): Cents {\n  if (!Number.isInteger(amount)) throw new Error(\"cents must be whole\");\n  return amount as Cents;\n}\nconst addCents = (a: Cents, b: Cents): Cents => (a + b) as Cents;\n\nfunction ordersOf(user: UserId): OrderId[] {\n  return [(\"o_\" + user.slice(2) + \"_1\") as OrderId];\n}\n\nconst alice = userId(\"u_alice\");\nconst orders = ordersOf(alice); // a UserId is still a string to read\n\n// @ts-expect-error: a plain string is not a UserId\nordersOf(\"u_bob\");\n// @ts-expect-error: an OrderId is not a UserId\nordersOf(orders[0]);\n// @ts-expect-error: a plain number is not Cents\naddCents(cents(250), 199);\n\nconst total = addCents(cents(250), cents(199));",
+      "check": "if (orders[0] !== \"o_alice_1\") throw new Error(\"orders\");\nif (typeof alice !== \"string\") throw new Error(\"brand must be erased\");\nif (total !== 449) throw new Error(\"total\");\nlet threw = false;\ntry {\n  userId(\"Robert'); DROP TABLE\");\n} catch {\n  threw = true;\n}\nif (!threw) throw new Error(\"constructor must validate\");",
+      "note": "The brand field never exists at run time: typeof alice is still 'string'."
+    },
+    {
+      "language": "python",
+      "code": "from typing import NewType\n\nUserId = NewType(\"UserId\", str)\nOrderId = NewType(\"OrderId\", str)\n\n\ndef user_id(raw: str) -> UserId:\n    if not (raw.startswith(\"u_\") and raw[2:].isalnum()):\n        raise ValueError(f\"bad user id: {raw!r}\")\n    return UserId(raw)  # erased at run time: returns raw itself\n\n\ndef orders_of(user: UserId) -> list[OrderId]:\n    return [OrderId(f\"o_{user[2:]}_1\")]\n\n\nalice = user_id(\"u_alice\")\norders = orders_of(alice)\n# A type checker (mypy, pyright) rejects both calls below:\n#   orders_of(\"u_bob\")      str is not UserId\n#   orders_of(orders[0])    OrderId is not UserId",
+      "check": "assert orders == [\"o_alice_1\"]\nassert type(alice) is str and alice == \"u_alice\"\ntry:\n    user_id(\"u_x;y\")\n    raise AssertionError(\"constructor must validate\")\nexcept ValueError:\n    pass"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "TypeScript compiler",
+      "where": "The compiler's own source brands strings, for example Path = string & { __pathBrand: any } in its types module, so file paths and plain strings cannot be mixed."
+    },
+    {
+      "system": "Python typing",
+      "where": "typing.NewType('UserId', str) creates a distinct type for checkers; at run time UserId(x) returns x unchanged."
+    },
+    {
+      "system": "Rust and Haskell",
+      "where": "The newtype idiom: struct Meters(f64) in Rust and newtype in Haskell have the same representation as the wrapped type and are distinct types."
+    },
+    {
+      "system": "Flow",
+      "where": "opaque type Id = string makes the representation visible only inside the defining module; other modules see an unrelated type."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "unit",
+      "role": "The brand is a phantom component with a single possible value: it multiplies the value count by 1 and takes 0 bits."
+    },
+    {
+      "term": "base type",
+      "role": "Supplies the whole run-time representation and every operation that reads the value."
+    }
+  ],
+  "operations": [
+    {
+      "name": "brand (construct)",
+      "time": "O(1) plus validation",
+      "note": "The cast is free; the cost is whatever check the smart constructor runs."
+    },
+    {
+      "name": "read as the base type",
+      "time": "O(1)",
+      "note": "No unwrapping: a UserId is usable wherever a string is read."
+    }
+  ],
+  "space": "Exactly the base type's size; the brand occupies nothing",
+  "advantages": [
+    "Catches mix-ups between same-shaped values (user id and order id, cents and euros) at compile time.",
+    "No run-time wrapper object, allocation or unwrapping: the emitted code is identical to the unbranded version.",
+    "Funnels creation through one validating constructor, so holding a UserId means the value passed the check."
+  ],
+  "disadvantages": [
+    "A cast (as UserId) anywhere bypasses the constructor, so the guarantee holds only by convention outside the type system.",
+    "Values from JSON, a database or another library arrive unbranded and must be re-validated or cast at the boundary.",
+    "Arithmetic on a branded number returns the plain base type, so every operation needs a wrapper like addCents to keep the brand."
+  ],
+  "often_used_with": [
+    {
+      "id": "record",
+      "why": "Branding a record type separates records that have the same fields but different meanings."
+    },
+    {
+      "id": "result",
+      "why": "A smart constructor that returns Result<UserId, Error> instead of throwing makes the validation failure part of the type."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "record",
+      "difference": "A single-field record is a real wrapper object with a field to read; a branded type is the base value itself with a compile-time-only tag."
+    },
+    {
+      "id": "tagged-union",
+      "difference": "A tagged union stores a run-time tag to choose between alternatives; a brand stores nothing at run time and has only one alternative."
+    },
+    {
+      "id": "enum-tag",
+      "difference": "An enum tag is a run-time integer telling alternatives apart; a brand is a compile-time label that leaves no bits in the value."
+    }
+  ]
+}

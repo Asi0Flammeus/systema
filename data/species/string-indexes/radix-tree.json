@@ -1,0 +1,122 @@
+{
+  "id": "radix-tree",
+  "name": "Radix tree",
+  "aliases": [
+    "compressed trie",
+    "compact prefix tree",
+    "Patricia trie"
+  ],
+  "family": "string-indexes",
+  "level": "concrete",
+  "tags": [
+    "string"
+  ],
+  "definition": "A trie in which every node that is not a key end and has a single child is merged with that child, so edges carry whole substrings and every internal node branches at least two ways or ends a key. Inserting a key that diverges inside an edge splits that edge at the divergence.",
+  "diagnosis": "No internal node has exactly one child unless a key ends there, so the tree has at most 2k - 1 nodes for k keys whatever their length. Note that in the Linux kernel 'radix tree' means an uncompressed trie over fixed-width integer digits.",
+  "choose_when": "You need trie-style prefix lookup over long keys with long shared prefixes, such as URL routes, IP prefixes or a key-value store's sorted keys, without one node per character.",
+  "analogies": [
+    {
+      "title": "Road signs only at forks",
+      "text": "On a trie-road a sign stands at every metre. On a radix road you drive the whole stretch 'route/users/' without a sign, and the next sign appears only where the road forks into ':id' and 'new'.",
+      "breaks": "A new destination that leaves mid-stretch forces a sign to be put up exactly there (an edge split); roads are not rebuilt that easily."
+    },
+    {
+      "title": "Family tree drawn by branching points",
+      "text": "Draw only the ancestors where the lineage splits or someone of interest stands; long runs of single descendants become one line labelled with all their names.",
+      "breaks": "Merged names on a line are still separate people; a radix edge label is one substring compared at once."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type RNode = { end: boolean; edges: Map<string, Edge> }; // by 1st char\ntype Edge = { label: string; to: RNode };\n\nconst node = (end = false): RNode => ({ end, edges: new Map() });\n\nconst sharedLength = (a: string, b: string): number => {\n  let i = 0;\n  while (i < a.length && i < b.length && a[i] === b[i]) i++;\n  return i;\n};\n\nclass RadixTree {\n  root = node();\n\n  insert(key: string): void {\n    let n = this.root;\n    while (key.length > 0) {\n      const e = n.edges.get(key[0]);\n      if (!e) {\n        n.edges.set(key[0], { label: key, to: node(true) });\n        return;\n      }\n      const p = sharedLength(e.label, key);\n      if (p < e.label.length) { // diverges inside the edge: split it\n        const mid = node();\n        mid.edges.set(e.label[p], { label: e.label.slice(p), to: e.to });\n        e.label = e.label.slice(0, p);\n        e.to = mid;\n      }\n      n = e.to;\n      key = key.slice(p);\n    }\n    n.end = true;\n  }\n\n  has(key: string): boolean {\n    let n = this.root;\n    while (key.length > 0) {\n      const e = n.edges.get(key[0]);\n      if (!e || !key.startsWith(e.label)) return false;\n      n = e.to;\n      key = key.slice(e.label.length);\n    }\n    return n.end;\n  }\n}",
+      "check": "const t = new RadixTree();\nconst words = [\"romane\", \"romanus\", \"romulus\", \"rubens\", \"ruber\", \"rubicon\",\n  \"rubicundus\", \"rom\"];\nfor (const w of words) t.insert(w);\nfor (const w of words) if (!t.has(w)) throw new Error(\"missing \" + w);\nfor (const w of [\"r\", \"ro\", \"roman\", \"rub\", \"rubicons\", \"x\", \"\"]) {\n  if (t.has(w)) throw new Error(\"phantom \" + w);\n}\nlet nodes = 0;\nconst walk = (n: RNode): void => {\n  nodes++;\n  if (n !== t.root && !n.end && n.edges.size < 2) throw new Error(\"chain\");\n  for (const e of n.edges.values()) walk(e.to);\n};\nwalk(t.root);\nif (nodes > 2 * words.length) throw new Error(\"nodes \" + nodes);\nconst top = [...t.root.edges.values()];\nif (top.length !== 1 || top[0].label !== \"r\") throw new Error(\"root edge\");"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass, field\n\n\n@dataclass\nclass RNode:\n    end: bool = False\n    edges: dict = field(default_factory=dict)  # 1st char -> [label, node]\n\n\ndef shared_length(a: str, b: str) -> int:\n    i = 0\n    while i < len(a) and i < len(b) and a[i] == b[i]:\n        i += 1\n    return i\n\n\ndef insert(root: RNode, key: str) -> None:\n    n = root\n    while key:\n        edge = n.edges.get(key[0])\n        if edge is None:\n            n.edges[key[0]] = [key, RNode(end=True)]\n            return\n        label, child = edge\n        p = shared_length(label, key)\n        if p < len(label):  # diverges inside the edge: split it\n            mid = RNode(edges={label[p]: [label[p:], child]})\n            edge[:] = [label[:p], mid]\n        n, key = edge[1], key[p:]\n    n.end = True\n\n\ndef has(root: RNode, key: str) -> bool:\n    n = root\n    while key:\n        edge = n.edges.get(key[0])\n        if edge is None or not key.startswith(edge[0]):\n            return False\n        n, key = edge[1], key[len(edge[0]):]\n    return n.end",
+      "check": "root = RNode()\nwords = [\"romane\", \"romanus\", \"romulus\", \"rubens\", \"ruber\", \"rubicon\",\n         \"rubicundus\", \"rom\"]\nfor w in words:\n    insert(root, w)\nassert all(has(root, w) for w in words)\nassert not any(has(root, w) for w in\n               [\"r\", \"ro\", \"roman\", \"rub\", \"rubicons\", \"x\", \"\"])\ncount = 0\n\n\ndef walk(n):\n    global count\n    count += 1\n    assert n is root or n.end or len(n.edges) >= 2\n    for _, child in n.edges.values():\n        walk(child)\n\n\nwalk(root)\nassert count <= 2 * len(words)\nassert [e[0] for e in root.edges.values()] == [\"r\"]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Redis",
+      "where": "rax.c implements the radix tree behind Streams: entries are indexed by their 128-bit ID, and each consumer group's pending entries list is a rax too."
+    },
+    {
+      "system": "Linux kernel",
+      "where": "net/ipv4/fib_trie.c stores the IPv4 routing table as an LC-trie, a path-compressed and level-compressed trie over address bits, for longest-prefix match."
+    },
+    {
+      "system": "Go httprouter",
+      "where": "julienschmidt/httprouter, and Gin built on it, match request paths against a radix tree of routes, one tree per HTTP method."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "trie",
+      "role": "The underlying prefix tree; the radix tree is its path-compressed form."
+    },
+    {
+      "id": "string",
+      "role": "Each edge label is a substring of one or more keys."
+    },
+    {
+      "id": "pointer",
+      "role": "Edges point from a node to its children."
+    },
+    {
+      "id": "boolean",
+      "role": "The end-of-key flag on a node."
+    }
+  ],
+  "operations": [
+    {
+      "name": "lookup",
+      "time": "O(L)",
+      "note": "L is the key length; fewer node visits than a trie, one per branching point."
+    },
+    {
+      "name": "insert",
+      "time": "O(L)",
+      "note": "May split one edge into two, adding at most two nodes."
+    },
+    {
+      "name": "delete",
+      "time": "O(L)",
+      "note": "Clear the end flag, then merge a node left with one child back into its parent edge."
+    },
+    {
+      "name": "list keys with a prefix",
+      "time": "O(L + K)",
+      "note": "K is the size of the output subtree."
+    }
+  ],
+  "space": "O(k) nodes for k keys (at most 2k - 1), plus the label characters",
+  "advantages": [
+    "Node count is bounded by the number of keys, not by their total length.",
+    "Long shared prefixes cost one edge, so routing tables and URL routers stay small and shallow.",
+    "Keeps every trie capability: prefix enumeration, longest-prefix match, lexicographic order."
+  ],
+  "disadvantages": [
+    "Insert and delete must split and merge edges, which is more code and more cases than a plain trie.",
+    "Edge labels are variable-length strings, so a node is not a fixed-size record unless labels point into the keys.",
+    "The name is ambiguous: Linux's radix tree (now the XArray) is an uncompressed integer trie, so specify which one is meant."
+  ],
+  "often_used_with": [
+    {
+      "id": "map",
+      "why": "A radix tree is a common ordered implementation of a map with string or byte-string keys."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "trie",
+      "difference": "A trie spends one node per character; a radix tree merges single-child chains so each edge carries a substring and every internal node branches or ends a key."
+    },
+    {
+      "id": "hash-array-mapped-trie",
+      "difference": "A HAMT branches on fixed-size chunks of the key's hash and loses key order; a radix tree branches on the key's own characters and keeps prefix order."
+    }
+  ]
+}

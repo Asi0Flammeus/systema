@@ -1,0 +1,105 @@
+{
+  "id": "backtracking",
+  "name": "Backtracking",
+  "aliases": [],
+  "family": "design-strategies",
+  "level": "pattern",
+  "tags": [
+    "technique",
+    "strategy"
+  ],
+  "definition": "A strategy that builds a candidate solution one choice at a time, explores the choices depth first, and abandons a partial candidate as soon as a constraint shows it cannot be completed, undoing its last choice and trying the next alternative. It finds the first or every solution without generating the full product of all choices.",
+  "diagnosis": "Choose, explore, undo on one mutable partial solution, with a feasibility test that prunes whole subtrees before they are generated; without the pruning it is plain exhaustive enumeration.",
+  "choose_when": "You must find one or all assignments that satisfy constraints (N queens, sudoku, subset sum, regular expression matching) and constraints cut most branches early.",
+  "analogies": [
+    {
+      "title": "A crossword in pencil",
+      "text": "Write a word, then fill the words crossing it; when a crossing letter cannot fit, erase back to the most recent word that still has alternatives and try the next one.",
+      "breaks": "A solver may erase the word that actually caused the clash even if it was written long ago (backjumping); plain backtracking undoes only the most recent choice."
+    },
+    {
+      "title": "Packing a car boot",
+      "text": "Put the bags in one by one; when the boot will not close, take out the last bag and try a different one in its place.",
+      "breaks": "You can see the remaining space; the algorithm only learns a branch is dead when the constraint test fails."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// N queens: one queen per row, columns chosen one row at a time.\nfunction nQueens(n: number): number[][] {\n  const solutions: number[][] = [];\n  const cols: number[] = []; // cols[row] = column of the row's queen\n  const safe = (row: number, col: number): boolean =>\n    cols.every((c, r) => c !== col && Math.abs(c - col) !== row - r);\n  const place = (row: number): void => {\n    if (row === n) {\n      solutions.push([...cols]);\n      return;\n    }\n    for (let col = 0; col < n; col++) {\n      if (!safe(row, col)) continue; // prune the whole subtree\n      cols.push(col);                // choose\n      place(row + 1);                // explore\n      cols.pop();                    // undo\n    }\n  };\n  place(0);\n  return solutions;\n}",
+      "check": "const counts = [1, 0, 0, 2, 10, 4, 40, 92];\nfor (let n = 1; n <= 8; n++) {\n  const s = nQueens(n);\n  if (s.length !== counts[n - 1]) throw new Error(n + \": \" + s.length);\n}\nif (nQueens(4)[0].join() !== \"1,3,0,2\") throw new Error(\"first solution\");"
+    },
+    {
+      "language": "python",
+      "code": "def subset_sums(nums: list[int], target: int) -> list[list[int]]:\n    \"\"\"Every distinct multiset of positive nums adding up to target.\"\"\"\n    nums = sorted(nums)\n    found: list[list[int]] = []\n    picked: list[int] = []\n\n    def go(start: int, remaining: int) -> None:\n        if remaining == 0:\n            found.append(picked.copy())\n            return\n        for i in range(start, len(nums)):\n            if nums[i] > remaining:\n                break  # sorted: every later number is too big too\n            if i > start and nums[i] == nums[i - 1]:\n                continue  # same value at this depth: same subtree\n            picked.append(nums[i])  # choose\n            go(i + 1, remaining - nums[i])  # explore\n            picked.pop()  # undo\n\n    go(0, target)\n    return found",
+      "check": "assert subset_sums([10, 1, 2, 7, 6, 1, 5], 8) == [\n    [1, 1, 6], [1, 2, 5], [1, 7], [2, 6]]\nassert subset_sums([3, 5], 4) == []\nassert subset_sums([4], 4) == [[4]]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Regular expression engines",
+      "where": "Perl, PCRE, Python's re and java.util.regex match by backtracking, so nested quantifiers such as (a+)+$ take exponential time on a near-miss input (catastrophic backtracking)."
+    },
+    {
+      "system": "Prolog",
+      "where": "SLD resolution tries the clauses of a predicate in order and, on failure, returns to the most recent choice point; the cut (!) discards choice points to prune the search."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "recursion",
+      "role": "Each level of the call stack holds one pending choice and its remaining alternatives."
+    },
+    {
+      "id": "depth-first-search",
+      "role": "The order of exploration over the implicit tree of partial solutions."
+    },
+    {
+      "term": "term:constraint test",
+      "role": "Decides whether a partial candidate can still be completed; it is what prunes."
+    }
+  ],
+  "operations": [
+    {
+      "name": "N queens, all solutions",
+      "time": "O(n!)",
+      "note": "Upper bound on placements explored; pruning keeps the real count far below it."
+    },
+    {
+      "name": "general search",
+      "time": "O(b^d)",
+      "note": "Branching factor b, depth d, in the worst case when nothing is pruned."
+    }
+  ],
+  "space": "O(d) for the partial solution and the stack, d the number of choices",
+  "advantages": [
+    "Memory is linear in the depth of the search, since one partial solution is mutated and restored.",
+    "Pruning a subtree as soon as a constraint fails makes searches feasible that full enumeration is not.",
+    "Enumerates every solution, or stops at the first, with the same code."
+  ],
+  "disadvantages": [
+    "Worst-case exponential: an adversarial input defeats the pruning, as catastrophic backtracking in regex engines shows.",
+    "Running time depends heavily on the order in which choices are tried, which needs problem-specific heuristics.",
+    "Chronological backtracking rediscovers the same conflicts in many subtrees; CDCL SAT solvers avoid this with learned clauses and backjumping."
+  ],
+  "often_used_with": [
+    {
+      "id": "recursion",
+      "why": "The natural encoding: one recursive call per choice, the undo after it returns."
+    },
+    {
+      "id": "depth-first-search",
+      "why": "Backtracking is a depth-first walk of the tree of partial solutions."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "depth-first-search",
+      "difference": "DFS traverses an explicit graph and marks vertices as visited; backtracking generates the tree of partial solutions as it goes, prunes it, and undoes choices instead of marking."
+    },
+    {
+      "id": "dynamic-programming",
+      "difference": "Dynamic programming needs subproblems that repeat and depend on a small state; backtracking suits problems where feasibility depends on the whole partial solution, so states rarely repeat and nothing is worth storing."
+    }
+  ]
+}

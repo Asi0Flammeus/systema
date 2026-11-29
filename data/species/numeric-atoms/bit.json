@@ -1,0 +1,118 @@
+{
+  "id": "bit",
+  "name": "Bit",
+  "aliases": [
+    "binary digit"
+  ],
+  "family": "numeric-atoms",
+  "level": "primitive",
+  "definition": "The smallest unit of information: one binary digit, with exactly two values, 0 and 1. Hardware does not address a single bit; bits are stored in groups (bytes, words) and reached with a mask and a shift.",
+  "diagnosis": "Two states and no parts: it is the only atom that is not made of other atoms. It is a digit, not a truth value: what a 1 means is given only by its position in the word that holds it.",
+  "choose_when": "You pack many independent yes or no facts into one word (permission modes, protocol flags, bitsets) and read or change each one with a mask.",
+  "analogies": [
+    {
+      "title": "A row of light switches",
+      "text": "Each switch is up or down and nothing in between. A panel of 8 switches is a byte, and which lamp a switch controls is fixed by its place on the panel, not written on the switch.",
+      "breaks": "You can flip one wall switch on its own; to change one bit the machine reads the whole word, changes it and writes the whole word back."
+    },
+    {
+      "title": "A hole in a punched card",
+      "text": "Each position on the card is punched or not. The reader learns the meaning of a hole only from its column, exactly as a bit means nothing without its index in the word."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// A bit lives inside a word; a mask and a shift reach it.\nfunction getBit(word: number, i: number): number {\n  return (word >>> i) & 1;\n}\n\nfunction setBit(word: number, i: number): number {\n  return (word | (1 << i)) >>> 0;\n}\n\nfunction clearBit(word: number, i: number): number {\n  return (word & ~(1 << i)) >>> 0;\n}\n\nfunction toggleBit(word: number, i: number): number {\n  return (word ^ (1 << i)) >>> 0;\n}\n\n// Count the 1 bits: clear the lowest one until none is left.\nfunction popcount(word: number): number {\n  let n = 0;\n  for (let w = word | 0; w !== 0; w &= w - 1) n++;\n  return n;\n}\n\n// Unix permission bits: rwx for owner, group, others.\nconst mode = 0o754; // 111 101 100\nconst groupCanWrite = getBit(mode, 4) === 1; // false",
+      "check": "if (getBit(0b1010, 1) !== 1 || getBit(0b1010, 0) !== 0) throw new Error('getBit');\nif (setBit(0, 31) !== 2147483648) throw new Error('setBit 31');\nif (clearBit(0b1111, 2) !== 0b1011) throw new Error('clearBit');\nif (toggleBit(toggleBit(77, 5), 5) !== 77) throw new Error('toggle twice');\nif (popcount(0xffffffff) !== 32 || popcount(0b1011) !== 3 || popcount(0) !== 0) throw new Error('popcount');\nif (groupCanWrite) throw new Error('mode 754 gives the group no write bit');\nif (getBit(mode, 8) !== 1 || getBit(mode, 0) !== 0) throw new Error('mode bits');",
+      "note": "w & (w - 1) clears the lowest set bit, so the loop runs once per 1 bit (Kernighan's method)."
+    },
+    {
+      "language": "python",
+      "code": "def get_bit(word: int, i: int) -> int:\n    return (word >> i) & 1\n\n\ndef set_bit(word: int, i: int) -> int:\n    return word | (1 << i)\n\n\ndef clear_bit(word: int, i: int) -> int:\n    return word & ~(1 << i)\n\n\ndef popcount(word: int) -> int:\n    count = 0\n    while word:\n        word &= word - 1  # clears the lowest 1 bit\n        count += 1\n    return count\n\n\nmode = 0o754                               # rwxr-xr--\ngroup_can_write = bool(get_bit(mode, 4))   # False\nones = (0b1011).bit_count()                # 3, Python 3.10+",
+      "check": "assert get_bit(0b1010, 1) == 1 and get_bit(0b1010, 0) == 0\nassert set_bit(0, 31) == 2**31\nassert clear_bit(0b1111, 2) == 0b1011\nassert popcount(0xFFFFFFFF) == 32 and popcount(0) == 0\nassert all(popcount(n) == n.bit_count() for n in range(300))\nassert not group_can_write and ones == 3"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C",
+      "where": "Bit-fields in a struct (unsigned ready : 1;) give a member a width in bits; the compiler emits the mask and shift."
+    },
+    {
+      "system": "x86",
+      "where": "BT, BTS, BTR and BTC test, set, reset and complement one bit of a register or memory operand; POPCNT counts the 1 bits."
+    },
+    {
+      "system": "POSIX",
+      "where": "st_mode holds the nine permission bits rwx for owner, group and others, written in octal as in chmod 754."
+    },
+    {
+      "system": "TCP",
+      "where": "The header's control flags (SYN, ACK, FIN, RST, PSH, URG) are one bit each."
+    }
+  ],
+  "primitives": [],
+  "operations": [
+    {
+      "name": "read bit i",
+      "time": "O(1)",
+      "note": "(word >> i) & 1: a shift and a mask."
+    },
+    {
+      "name": "set, clear or toggle bit i",
+      "time": "O(1)",
+      "note": "OR, AND NOT, XOR with 1 << i; in memory it is a read-modify-write of the whole word."
+    },
+    {
+      "name": "count the 1 bits (popcount)",
+      "time": "O(1)",
+      "note": "One instruction where the CPU has it, otherwise O(number of 1 bits)."
+    }
+  ],
+  "space": "1 bit when packed; a lone bit in a variable occupies at least one byte",
+  "bit_layout": {
+    "width_bits": 1,
+    "width_note": "Always exactly 1. A bit has no address of its own: it is stored inside a byte or a word and reached by index.",
+    "fields": [
+      {
+        "name": "value",
+        "bits": 1,
+        "meaning": "0 or 1. What it stands for is set by its position in the containing word."
+      }
+    ],
+    "example": {
+      "value": "1",
+      "bits": "1"
+    }
+  },
+  "advantages": [
+    "Densest possible storage of a two-state fact: 64 flags fit in one 64-bit word.",
+    "One bitwise instruction combines a whole word of flags at once: AND of two 64-bit sets intersects 64 members.",
+    "Masks compose: (READ | WRITE) tests or sets several flags in one operation."
+  ],
+  "disadvantages": [
+    "Not addressable: reading one bit costs a load, a shift and a mask, and a pointer cannot point to it.",
+    "Writing one bit rewrites the whole word, so two threads setting different bits of one word race unless an atomic OR or AND is used.",
+    "Its meaning lives only in its index, so a wrong shift silently reads a different flag."
+  ],
+  "often_used_with": [
+    {
+      "id": "bit-array",
+      "why": "A bit array is many bits packed into words, with index i split into word i / w and bit i % w."
+    },
+    {
+      "id": "byte",
+      "why": "Bits are stored and moved in bytes; 8 of them form the smallest addressable unit."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "boolean",
+      "difference": "A boolean is a type whose two values mean false and true, and languages usually store it in a whole byte; a bit is a binary digit whose meaning comes only from its position."
+    },
+    {
+      "id": "byte",
+      "difference": "A byte is 8 bits and is the unit memory addresses count; a bit is one digit and has no address."
+    }
+  ]
+}

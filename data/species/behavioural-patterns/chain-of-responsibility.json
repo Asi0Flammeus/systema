@@ -1,0 +1,105 @@
+{
+  "id": "chain-of-responsibility",
+  "name": "Chain of responsibility",
+  "aliases": [
+    "chain of handlers",
+    "responsibility chain"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern in which handlers that share one Handler interface are linked so each holds a reference to its successor; a request enters at the head and each handler either handles it or passes it on, so the sender does not know which object will handle it. GoF intent: avoid coupling the sender of a request to its receiver by giving more than one object a chance to handle the request; chain the receiving objects and pass the request along the chain until an object handles it.",
+  "diagnosis": "Each handler decides alone whether to handle or forward, and handling normally stops the walk: at most one receiver, chosen at run time by position in the chain, and possibly none.",
+  "choose_when": "Several objects may be able to handle a request, the right one depends on the request and on run-time configuration, and the sender must not name it.",
+  "analogies": [
+    {
+      "title": "Expense approval ladder",
+      "text": "An expense claim goes to the team lead, who signs it if it is under 100; otherwise it goes up to the manager, then to the director, each with a higher limit, and the employee only ever hands it to the first person.",
+      "breaks": "A real claim can be escalated sideways or returned; a basic chain only moves forward."
+    },
+    {
+      "title": "Support call tiers",
+      "text": "A call reaches first-level support, which solves it or escalates to second level, then to engineering; the caller dials one number and never chooses the tier."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Claim = { amount: number };\n\n// Handler: handles or forwards to its successor.\nabstract class Approver {\n  private next?: Approver;\n  setNext(next: Approver): Approver {\n    this.next = next;\n    return next;\n  }\n  handle(claim: Claim): string | null {\n    if (this.canApprove(claim)) return this.name;\n    return this.next ? this.next.handle(claim) : null;\n  }\n  protected abstract canApprove(claim: Claim): boolean;\n  protected abstract readonly name: string;\n}\n\n// ConcreteHandlers\nclass Lead extends Approver {\n  protected readonly name = \"lead\";\n  protected canApprove(c: Claim): boolean { return c.amount <= 100; }\n}\nclass Manager extends Approver {\n  protected readonly name = \"manager\";\n  protected canApprove(c: Claim): boolean { return c.amount <= 1000; }\n}\nclass Director extends Approver {\n  protected readonly name = \"director\";\n  protected canApprove(c: Claim): boolean { return c.amount <= 10000; }\n}\n\n// Client: builds the chain, then talks only to its head.\nconst head = new Lead();\nhead.setNext(new Manager()).setNext(new Director());",
+      "check": "const who = [50, 500, 5000, 50000].map((amount) => head.handle({ amount }));\nif (who.join() !== \"lead,manager,director,\") {\n  throw new Error(\"chain routing wrong: \" + who.join());\n}\nif (who[3] !== null) throw new Error(\"unhandled should be null\");"
+    },
+    {
+      "language": "python",
+      "code": "from __future__ import annotations\n\n\nclass Approver:  # Handler\n    limit = 0\n    name = \"approver\"\n\n    def __init__(self, successor: Approver | None = None) -> None:\n        self.successor = successor\n\n    def handle(self, amount: int) -> str | None:\n        if amount <= self.limit:\n            return self.name\n        if self.successor is None:\n            return None\n        return self.successor.handle(amount)\n\n\nclass Lead(Approver):  # ConcreteHandler\n    limit, name = 100, \"lead\"\n\n\nclass Manager(Approver):  # ConcreteHandler\n    limit, name = 1000, \"manager\"\n\n\nclass Director(Approver):  # ConcreteHandler\n    limit, name = 10000, \"director\"\n\n\nhead = Lead(Manager(Director()))  # Client sends to the head only",
+      "check": "assert [head.handle(a) for a in (50, 500, 5000)] == [\n    \"lead\", \"manager\", \"director\"]\nassert head.handle(50000) is None\nassert Manager().handle(50) == \"manager\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "DOM",
+      "where": "Event bubbling passes an event from the target element to each ancestor; a listener can end the walk with event.stopPropagation()."
+    },
+    {
+      "system": "Java",
+      "where": "ClassLoader.loadClass delegates to the parent loader first and defines the class itself only if the chain of parents cannot find it."
+    },
+    {
+      "system": "Java Servlet",
+      "where": "javax.servlet.FilterChain passes a request through Filters, any of which may answer it and not call chain.doFilter (a middleware-style chain)."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "singly-linked-list",
+      "role": "Handlers form a list in which each node holds its successor."
+    },
+    {
+      "term": "polymorphic dispatch",
+      "role": "Each ConcreteHandler overrides the decision of whether it can handle the request."
+    }
+  ],
+  "operations": [
+    {
+      "name": "dispatch a request",
+      "time": "O(k)",
+      "note": "k is the chain length; worst case when no handler accepts."
+    }
+  ],
+  "advantages": [
+    "The sender knows only the head of the chain, so handlers can be added, removed or reordered without changing it.",
+    "Each handler holds one rule, testable alone.",
+    "The chain can be assembled at run time from configuration (for example per-route filters)."
+  ],
+  "disadvantages": [
+    "A request can fall off the end unhandled; nothing in the type forces a final catch-all handler.",
+    "Dispatch costs O(k) and the handling object is found only by tracing the chain, which makes behaviour harder to follow in a debugger.",
+    "Order is significant and implicit: putting a broad handler before a specific one silently shadows it."
+  ],
+  "often_used_with": [
+    {
+      "id": "composite",
+      "why": "A child component's successor is its parent, so a request climbs the composite tree (as DOM events bubble)."
+    },
+    {
+      "id": "command",
+      "why": "Requests passed along the chain are often command objects, so one handler interface fits every request kind."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "decorator",
+      "difference": "Every decorator in a stack runs and forwards; in a chain of responsibility a handler that takes the request normally does not forward it."
+    },
+    {
+      "id": "middleware",
+      "difference": "Middleware is a chain in which each function usually does its part and then calls next, so all run; chain of responsibility, as GoF defines it, seeks the one handler that takes the request."
+    },
+    {
+      "id": "observer",
+      "difference": "An observer notification goes to every subscriber; a chain of responsibility request reaches handlers one at a time and stops at the first that handles it."
+    }
+  ]
+}

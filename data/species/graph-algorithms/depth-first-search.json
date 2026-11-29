@@ -1,0 +1,120 @@
+{
+  "id": "depth-first-search",
+  "name": "Depth-first search",
+  "aliases": [
+    "DFS"
+  ],
+  "family": "graph-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "graph"
+  ],
+  "definition": "A graph traversal that always continues from the most recently discovered vertex: it follows an edge to an unvisited neighbour, then an edge out of that neighbour, and backtracks only when the current vertex has no unvisited neighbour left. Pending vertices form a stack, usually the call stack of a recursive visit, and each vertex receives a discovery time and a later finish time.",
+  "diagnosis": "The frontier is last in, first out, so a vertex finishes only after every vertex reachable from it through unvisited vertices has finished; meeting a vertex that is still on the current path (a back edge) is exactly a directed cycle.",
+  "choose_when": "You need reachability, cycle detection, a finishing order (topological sort, strongly connected components) or bridges and articulation points, and path length does not matter.",
+  "analogies": [
+    {
+      "title": "A ball of thread in a maze",
+      "text": "You walk down one corridor after another, unwinding thread and chalking each junction. At a dead end or a chalked junction you rewind to the last junction with an untried corridor. The thread is the stack, the chalk is the visited set.",
+      "breaks": "In a maze you walk back step by step; DFS returns to the previous vertex in O(1) by popping the stack."
+    },
+    {
+      "title": "Reading footnotes as you meet them",
+      "text": "At each reference you jump to the footnote and read it, including its own references, before returning to the sentence that cited it. A sentence is finished only when everything it cites is finished, which is the finish order.",
+      "breaks": "A reader may read the same footnote twice; DFS marks a vertex and never enters it again."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Graph = Map<string, string[]>;\n\nfunction dfs(g: Graph): { finished: string[]; hasCycle: boolean } {\n  const state = new Map<string, \"open\" | \"done\">();\n  const finished: string[] = [];\n  let hasCycle = false;\n  const visit = (u: string): void => {\n    state.set(u, \"open\"); // u is on the current path\n    for (const v of g.get(u) ?? []) {\n      const s = state.get(v);\n      if (s === \"open\") hasCycle = true; // back edge\n      else if (s === undefined) visit(v);\n    }\n    state.set(u, \"done\");\n    finished.push(u); // every vertex reachable from u is done\n  };\n  for (const u of g.keys()) if (!state.has(u)) visit(u);\n  return { finished, hasCycle };\n}",
+      "check": "const dag: Graph = new Map([\n  [\"shirt\", [\"tie\"]], [\"tie\", [\"jacket\"]], [\"jacket\", []],\n  [\"trousers\", [\"shoes\", \"jacket\"]], [\"shoes\", []],\n]);\nconst r = dfs(dag);\nif (r.hasCycle) throw new Error(\"dag has no cycle\");\nconst at = (x: string) => r.finished.indexOf(x);\nif (!(at(\"jacket\") < at(\"tie\") && at(\"tie\") < at(\"shirt\"))) {\n  throw new Error(\"a vertex must finish after its descendants\");\n}\nif (r.finished.length !== 5) throw new Error(\"all vertices visited\");\nconst loop: Graph = new Map([[\"a\", [\"b\"]], [\"b\", [\"c\"]], [\"c\", [\"a\"]]]);\nif (!dfs(loop).hasCycle) throw new Error(\"cycle not found\");"
+    },
+    {
+      "language": "python",
+      "code": "def dfs_preorder(graph: dict[str, list[str]], start: str) -> list[str]:\n    seen: set[str] = set()\n    order: list[str] = []\n    stack = [start]  # explicit stack: no recursion limit\n    while stack:\n        u = stack.pop()\n        if u in seen:\n            continue\n        seen.add(u)\n        order.append(u)\n        # Push in reverse so the first neighbour is explored first.\n        stack.extend(reversed(graph.get(u, [])))\n    return order",
+      "check": "g = {\"a\": [\"b\", \"e\"], \"b\": [\"c\", \"d\"], \"c\": [], \"d\": [\"a\"], \"e\": [\"f\"]}\nassert dfs_preorder(g, \"a\") == [\"a\", \"b\", \"c\", \"d\", \"e\", \"f\"]\nchain = {str(i): [str(i + 1)] for i in range(5000)}\nassert len(dfs_preorder(chain, \"0\")) == 5001",
+      "note": "The explicit stack walks a 5000-vertex path that a recursive visit could not, given CPython's default recursion limit of 1000."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "os.walk descends into each subdirectory before moving to the next sibling; with topdown=False it yields a directory only after all its subdirectories, a postorder."
+    },
+    {
+      "system": "NetworkX",
+      "where": "strongly_connected_components uses Tarjan's DFS-based algorithm with Nuutila's modifications, implemented without recursion."
+    },
+    {
+      "system": "Boost Graph Library",
+      "where": "boost::depth_first_search reports discover_vertex, back_edge and finish_vertex events to a visitor; topological_sort is built on it."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "stack",
+      "role": "Holds the path of vertices still being explored, explicitly or as the call stack."
+    },
+    {
+      "id": "set",
+      "role": "Marks visited vertices so each one is entered once."
+    },
+    {
+      "id": "graph",
+      "role": "The input: the vertices and the out-edges followed from each."
+    }
+  ],
+  "operations": [
+    {
+      "name": "traverse the whole graph",
+      "time": "O(V + E)",
+      "note": "With an adjacency list; O(V^2) with an adjacency matrix."
+    },
+    {
+      "name": "detect a directed cycle",
+      "time": "O(V + E)",
+      "note": "A cycle exists if and only if the traversal meets a back edge."
+    }
+  ],
+  "space": "O(V) for the marks and a stack as deep as the longest path explored",
+  "advantages": [
+    "Memory grows with the depth of the current path, O(b d) on an implicit tree of branching b and depth d, not with the width of a layer.",
+    "Finish times give topological order, strongly connected components and bridges in linear time.",
+    "Edge classification (tree, back, forward, cross) falls out of the discovery and finish times.",
+    "The recursive form is a handful of lines with no auxiliary queue."
+  ],
+  "disadvantages": [
+    "The path it finds to a vertex is in general not the shortest one.",
+    "The recursive form overflows the call stack on long paths: a chain of 5000 vertices exceeds CPython's default recursion limit of 1000.",
+    "On an infinite or very deep implicit graph it can descend forever along one branch unless a depth limit is added (iterative deepening)."
+  ],
+  "often_used_with": [
+    {
+      "id": "stack",
+      "why": "The stack is the frontier; replacing the call stack with an explicit one removes the depth limit."
+    },
+    {
+      "id": "topological-sort",
+      "why": "The reverse of the DFS finish order is a topological order of a directed acyclic graph."
+    },
+    {
+      "id": "recursion",
+      "why": "The textbook form is a recursive visit whose call stack is the DFS stack."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "breadth-first-search",
+      "difference": "DFS expands the newest discovered vertex (stack) and finds some path; BFS expands the oldest (queue) and finds the path with the fewest edges."
+    },
+    {
+      "id": "backtracking",
+      "difference": "Backtracking is a depth-first walk over an implicit tree of partial solutions that it generates, prunes and undoes; DFS walks an explicit graph and marks vertices so none is entered twice."
+    },
+    {
+      "id": "topological-sort",
+      "difference": "DFS is the traversal; topological sort is one result read from it, and DFS preorder is not a topological order, only reverse finish order is."
+    }
+  ]
+}

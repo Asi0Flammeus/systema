@@ -1,0 +1,117 @@
+{
+  "id": "abstract-syntax-tree",
+  "name": "Abstract syntax tree",
+  "aliases": [
+    "AST",
+    "syntax tree"
+  ],
+  "family": "content-trees",
+  "level": "concrete",
+  "definition": "A tree that represents the structure of a program or expression after parsing: each node is one construct (an operator, a call, a statement, a declaration) tagged by kind, its children are the construct's operands or sub-constructs, and tokens that only guide parsing (parentheses, separators, most keywords) are dropped. Compilers, interpreters, linters and formatters work on it instead of on text.",
+  "diagnosis": "The shape follows the language's abstract grammar, not its concrete text: '(1 + 2) * 3' and '(1+2)*3' give the same tree, and precedence is encoded by nesting instead of by parenthesis tokens. A parse tree (concrete syntax tree) keeps every token.",
+  "choose_when": "Code must analyse, transform, evaluate or regenerate programs or formulas (compiler, linter, codemod, query planner, template or rule engine) and working on strings or token lists would lose the nesting.",
+  "analogies": [
+    {
+      "title": "Sentence diagram",
+      "text": "A grammar-class diagram puts the verb at the top with subject and object hanging from it, and modifiers hanging from the words they modify; commas and the full stop do not appear, only the relations they signalled.",
+      "breaks": "Natural sentences can be ambiguous and have several diagrams; a parser for a programming language returns exactly one tree or an error."
+    },
+    {
+      "title": "Assembly diagram for furniture",
+      "text": "The finished chair is the root, the seat and the back are sub-assemblies, and screws and panels are leaves; the diagram shows what is built from what, not the order of the printed instructions.",
+      "breaks": "A chair is built once from the leaves up; an AST is walked many times, by a type checker, an optimiser, a printer."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Op = \"+\" | \"-\" | \"*\" | \"/\";\ntype Expr =\n  | { kind: \"num\"; value: number }\n  | { kind: \"bin\"; op: Op; left: Expr; right: Expr };\n\n// expr = term ((\"+\" | \"-\") term)*   term = atom ((\"*\" | \"/\") atom)*\n// atom = number | \"(\" expr \")\"\nfunction parse(src: string): Expr {\n  const tokens = src.match(/\\d+(\\.\\d+)?|[-+*\\/()]/g) ?? [];\n  let pos = 0;\n  const level = (ops: string, next: () => Expr) => (): Expr => {\n    let left = next();\n    while (pos < tokens.length && ops.includes(tokens[pos])) {\n      const op = tokens[pos++] as Op;\n      left = { kind: \"bin\", op, left, right: next() };\n    }\n    return left;\n  };\n  const atom = (): Expr => {\n    const t = tokens[pos++];\n    if (t === \"(\") {\n      const inner = expr();\n      if (tokens[pos++] !== \")\") throw new Error(\"expected )\");\n      return inner; // the parentheses leave no node behind\n    }\n    if (t === undefined || isNaN(Number(t))) throw new Error(\"bad \" + t);\n    return { kind: \"num\", value: Number(t) };\n  };\n  const term = level(\"*/\", atom);\n  const expr = level(\"+-\", term);\n  const tree = expr();\n  if (pos !== tokens.length) throw new Error(\"trailing input\");\n  return tree;\n}\n\nfunction evaluate(e: Expr): number {\n  if (e.kind === \"num\") return e.value;\n  const a = evaluate(e.left);\n  const b = evaluate(e.right);\n  switch (e.op) {\n    case \"+\": return a + b;\n    case \"-\": return a - b;\n    case \"*\": return a * b;\n    case \"/\": return a / b;\n  }\n}",
+      "check": "const t = parse('(1 + 2) * 3');\nif (JSON.stringify(t) !== JSON.stringify(parse('((1+2))*3'))) throw new Error('same structure expected');\nif (t.kind !== 'bin' || t.op !== '*' || t.left.kind !== 'bin') throw new Error('shape');\nif (evaluate(t) !== 9) throw new Error('eval');\nif (evaluate(parse('1 + 2 * 3')) !== 7) throw new Error('precedence');\nif (evaluate(parse('8 - 3 - 2')) !== 3) throw new Error('left associativity');\nlet threw = false;\ntry { parse('(1 + 2'); } catch { threw = true; }\nif (!threw) throw new Error('unbalanced input accepted');"
+    },
+    {
+      "language": "python",
+      "code": "import ast\nimport operator\n\n# The standard library parses Python source into an AST.\ntree = ast.parse(\"(1 + 2) * x\", mode=\"eval\")\n# BinOp(left=BinOp(Constant 1, Add, Constant 2), Mult, Name x):\n# the parentheses survive only as nesting.\n\nOPS = {ast.Add: operator.add, ast.Sub: operator.sub,\n       ast.Mult: operator.mul, ast.Div: operator.truediv}\n\n\ndef evaluate(node: ast.AST, env: dict[str, float]) -> float:\n    \"\"\"A tree-walking evaluator: one case per node kind.\"\"\"\n    if isinstance(node, ast.Expression):\n        return evaluate(node.body, env)\n    if isinstance(node, ast.Constant):\n        return node.value\n    if isinstance(node, ast.Name):\n        return env[node.id]\n    if isinstance(node, ast.BinOp):\n        op = OPS[type(node.op)]\n        return op(evaluate(node.left, env), evaluate(node.right, env))\n    raise ValueError(f\"unsupported node {type(node).__name__}\")",
+      "check": "assert evaluate(tree, {\"x\": 4}) == 12\nassert ast.dump(ast.parse(\"((1+2))*x\", mode=\"eval\")) == ast.dump(tree)\nbody = tree.body\nassert isinstance(body, ast.BinOp) and isinstance(body.op, ast.Mult)\nassert isinstance(body.left, ast.BinOp) and isinstance(body.left.op, ast.Add)\nassert evaluate(ast.parse(\"2 + 3 * y\", mode=\"eval\"), {\"y\": 2}) == 8"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "CPython",
+      "where": "The ast module exposes the tree the compiler builds; its node classes are generated from the grammar description Parser/Python.asdl."
+    },
+    {
+      "system": "TypeScript compiler",
+      "where": "ts.createSourceFile returns a SourceFile whose ts.Node children are tagged by ts.SyntaxKind; ts.forEachChild walks them."
+    },
+    {
+      "system": "ESLint",
+      "where": "Rules receive an ESTree-format AST produced by the espree parser and register handlers per node type such as CallExpression."
+    },
+    {
+      "system": "Clang",
+      "where": "clang -Xclang -ast-dump prints the AST of a translation unit, with Decl, Stmt and Expr node classes."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "tagged-union",
+      "role": "Each node is one variant of a union of construct kinds, discriminated by its kind field."
+    },
+    {
+      "id": "enum-tag",
+      "role": "The small integer or string that says which construct a node is (ts.SyntaxKind, the node's class)."
+    },
+    {
+      "id": "pointer",
+      "role": "Links from a node to its children."
+    }
+  ],
+  "operations": [
+    {
+      "name": "build by parsing",
+      "time": "O(n)",
+      "note": "n tokens, for the LL or LR grammars of most programming languages."
+    },
+    {
+      "name": "full traversal (evaluate, print, type-check pass)",
+      "time": "O(n)",
+      "note": "n nodes."
+    },
+    {
+      "name": "find the node at a source position",
+      "time": "O(depth)",
+      "note": "When each node records its source span."
+    }
+  ],
+  "space": "O(n) nodes for n tokens",
+  "advantages": [
+    "Operator precedence and grouping are explicit in the tree, so later passes never re-parse.",
+    "Formatting differences (spaces, redundant parentheses) disappear, so tools compare and rewrite structure.",
+    "Each pass (checker, optimiser, code generator) is one traversal with a case per node kind."
+  ],
+  "disadvantages": [
+    "Comments and exact spacing are lost unless stored on the side, so regenerating source changes its layout.",
+    "Node kinds mirror the grammar, so every language version that adds syntax changes the tree and breaks tools that match on it.",
+    "Deep nesting (long chains of a + b + c) makes recursive passes overflow the call stack without an explicit stack."
+  ],
+  "often_used_with": [
+    {
+      "id": "visitor",
+      "why": "Passes over the tree are commonly written as visitors with one method per node kind."
+    },
+    {
+      "id": "recursion",
+      "why": "Parsing by recursive descent and evaluating by tree walking both recurse along the grammar."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "interpreter",
+      "difference": "The Interpreter pattern puts an interpret method on a class per grammar rule; the AST is the data those classes form, and it can equally be compiled, printed or linted."
+    },
+    {
+      "id": "composite",
+      "difference": "Composite gives leaves and containers one interface; an AST has many node kinds with different children and is usually handled by matching on the kind."
+    }
+  ]
+}

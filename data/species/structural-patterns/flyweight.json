@@ -1,0 +1,113 @@
+{
+  "id": "flyweight",
+  "name": "Flyweight",
+  "aliases": [
+    "interning",
+    "hash consing (functional variant)"
+  ],
+  "family": "structural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "structural"
+  ],
+  "definition": "A pattern that splits an object's state into intrinsic state, which is immutable and shared, and extrinsic state, which the client passes in on each call; a factory hands out one shared flyweight per distinct intrinsic state. GoF intent: use sharing to support large numbers of fine-grained objects efficiently.",
+  "diagnosis": "Instances are shared by value through a factory keyed by their intrinsic state, and that state is immutable; anything that differs per use (position, context) is kept outside and passed as an argument.",
+  "choose_when": "An application needs a very large number of small objects whose state is mostly drawn from a few distinct values (glyphs in a document, tiles in a map, small integers).",
+  "analogies": [
+    {
+      "title": "Movable type",
+      "text": "A printer owns one sort per letter and font (intrinsic) and sets it at many positions on the page (extrinsic); the page is described by positions, not by a separate letter object for each occurrence.",
+      "breaks": "Physical type must be cast many times for one page; a software flyweight is truly one object referenced many times."
+    },
+    {
+      "title": "Library copy of a reference book",
+      "text": "Readers share the one copy on the shelf (shared, unchanging content) and each brings a notebook for their own bookmarks and notes (extrinsic state).",
+      "breaks": "Readers can damage the copy; a flyweight's intrinsic state must be immutable."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Flyweight: intrinsic, immutable, shared state only.\nclass Glyph {\n  constructor(readonly char: string, readonly font: string) {\n    Object.freeze(this);\n  }\n  // Extrinsic state (position) is supplied per call.\n  draw(x: number, y: number): string {\n    return `${this.char}/${this.font}@${x},${y}`;\n  }\n}\n\n// FlyweightFactory: one instance per distinct intrinsic state.\nclass GlyphFactory {\n  private readonly pool = new Map<string, Glyph>();\n  get(char: string, font: string): Glyph {\n    const key = `${char}|${font}`;\n    let glyph = this.pool.get(key);\n    if (!glyph) {\n      glyph = new Glyph(char, font);\n      this.pool.set(key, glyph);\n    }\n    return glyph;\n  }\n  get count(): number {\n    return this.pool.size;\n  }\n}\n\n// Client: keeps extrinsic state (positions) and references.\nconst factory = new GlyphFactory();\nconst text = \"banana\";\nconst line = [...text].map((c) => factory.get(c, \"serif\"));\nconst drawn = line.map((g, i) => g.draw(i * 10, 0));",
+      "check": "if (factory.count !== 3) throw new Error(\"expected 3 flyweights\");\nif (line[1] !== line[3]) throw new Error(\"'a' glyphs not shared\");\nif (drawn[5] !== \"a/serif@50,0\") throw new Error(drawn[5]);\nif (factory.get(\"b\", \"mono\") === line[0]) throw new Error(\"font ignored\");"
+    },
+    {
+      "language": "python",
+      "code": "import sys\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Glyph:  # Flyweight: intrinsic state, immutable\n    char: str\n    font: str\n\n    def draw(self, x: int, y: int) -> str:  # extrinsic per call\n        return f\"{self.char}/{self.font}@{x},{y}\"\n\n\nclass GlyphFactory:  # FlyweightFactory\n    def __init__(self) -> None:\n        self.pool: dict[tuple[str, str], Glyph] = {}\n\n    def get(self, char: str, font: str) -> Glyph:\n        key = (char, font)\n        if key not in self.pool:\n            self.pool[key] = Glyph(char, font)\n        return self.pool[key]\n\n\nfactory = GlyphFactory()\nline = [factory.get(c, \"serif\") for c in \"banana\"]  # Client\n\n# Standard library flyweight: interned strings share one object.\na = sys.intern(\"\".join([\"fly\", \"weight\"]))\nb = sys.intern(\"flyweight\")",
+      "check": "assert len(factory.pool) == 3\nassert line[1] is line[3]\nassert line[5].draw(50, 0) == \"a/serif@50,0\"\nassert a is b"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "Integer.valueOf, Short.valueOf and Character.valueOf return cached shared instances for small values (at least -128 to 127 for Integer); String.intern returns one canonical String per content."
+    },
+    {
+      "system": "CPython",
+      "where": "Small integers from -5 to 256 are preallocated singletons, and sys.intern (also used for identifiers) keeps one shared str per distinct value."
+    },
+    {
+      "system": "Text rendering",
+      "where": "Glyph caches in font rasterizers such as FreeType's FTC cache module store one rendered bitmap per glyph, size and font, reused at every occurrence."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "map",
+      "role": "The factory's pool, keyed by intrinsic state, returns the existing instance or stores a new one."
+    },
+    {
+      "term": "immutability",
+      "role": "Shared instances must never change, or one client's change would appear in every other."
+    }
+  ],
+  "operations": [
+    {
+      "name": "get flyweight",
+      "time": "O(1)",
+      "note": "Average for a hash map pool; the key must be hashed from the intrinsic state."
+    },
+    {
+      "name": "use with extrinsic state",
+      "time": "O(1)",
+      "note": "The call itself; the saving is in memory, not time."
+    }
+  ],
+  "space": "O(d) shared objects for d distinct intrinsic states, plus one reference and the extrinsic state per use",
+  "advantages": [
+    "Memory drops from one object per use to one object per distinct value (6 references to 3 glyphs above).",
+    "Identity comparison (===, is) becomes a valid equality test for flyweights from the same factory.",
+    "Creating an already-seen value is a lookup instead of an allocation, which reduces garbage collection pressure."
+  ],
+  "disadvantages": [
+    "Extrinsic state must be computed or stored by the client and passed on every call, which spreads state across the code.",
+    "The pool can grow without bound unless it uses weak references or eviction, which then breaks identity guarantees.",
+    "A shared pool accessed from several threads needs synchronization on the get-or-create step.",
+    "Comparing by identity across different factories, or with values created without the factory, silently fails."
+  ],
+  "often_used_with": [
+    {
+      "id": "composite",
+      "why": "Leaf nodes of a composite tree are often flyweights, with the parent supplying position as extrinsic state."
+    },
+    {
+      "id": "state-pattern",
+      "why": "State objects with no instance fields can be shared flyweights across all contexts."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "singleton",
+      "difference": "A singleton guarantees one instance of a class; a flyweight factory keeps one instance per distinct value, so a class can have many flyweights."
+    },
+    {
+      "id": "memoization",
+      "difference": "Memoization caches a function's results to save recomputation; a flyweight shares immutable objects to save memory, and identity of the result is the point."
+    },
+    {
+      "id": "prototype",
+      "difference": "Prototype creates new objects by copying an existing one; flyweight avoids creating them, returning the shared original."
+    }
+  ]
+}

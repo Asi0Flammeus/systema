@@ -1,0 +1,111 @@
+{
+  "id": "vector-clock",
+  "name": "Vector clock",
+  "aliases": [
+    "vector timestamp"
+  ],
+  "family": "convergent-types",
+  "level": "concrete",
+  "tags": [
+    "distributed",
+    "crdt"
+  ],
+  "definition": "A map from each node id to a counter of events that node has performed, attached to every event and message. A node increments its own entry on each local event, and on receiving a message takes the entry-wise maximum with the sender's clock before incrementing; event a happened before event b exactly when a's clock is less than or equal to b's in every entry and different.",
+  "diagnosis": "It orders events only partially, and exactly: two clocks are comparable when one event could have caused the other and incomparable when the events were concurrent. A Lamport clock is one integer that orders every pair but cannot detect concurrency.",
+  "choose_when": "Replicas accept writes independently and you must tell an update that supersedes another from two concurrent updates that conflict and need merging or user resolution.",
+  "analogies": [
+    {
+      "title": "Each sibling's copy of the family news",
+      "text": "Every sibling keeps a tally of how many letters each sibling has written that they know about. A letter carries the writer's tally; the reader updates every count to the higher one. If my tally covers everything in yours, I have heard all your news; if each of us knows something the other does not, our news is concurrent.",
+      "breaks": "Siblings can phone to settle the order; with a vector clock there is no global order to consult, only these counts."
+    },
+    {
+      "title": "Edition numbers per author of a shared document",
+      "text": "A document passed around by email lists, for each co-author, how many edits of theirs it contains. Comparing two copies shows whether one includes all the other's edits or whether both contain edits the other lacks.",
+      "breaks": "Authors can read the edits; the clock only says that a conflict exists, not how to resolve it."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Clock = Readonly<Record<string, number>>;\ntype Order = \"before\" | \"after\" | \"equal\" | \"concurrent\";\n\nconst tick = (c: Clock, node: string): Clock => ({\n  ...c,\n  [node]: (c[node] ?? 0) + 1,\n});\n\nfunction merge(a: Clock, b: Clock): Clock {\n  const out: Record<string, number> = { ...a };\n  for (const [node, n] of Object.entries(b)) {\n    out[node] = Math.max(out[node] ?? 0, n);\n  }\n  return out;\n}\n\n// On receipt: absorb the sender's knowledge, then count this event.\nconst receive = (local: Clock, node: string, msg: Clock): Clock =>\n  tick(merge(local, msg), node);\n\nfunction compare(a: Clock, b: Clock): Order {\n  let less = false;\n  let greater = false;\n  for (const node of new Set([...Object.keys(a), ...Object.keys(b)])) {\n    const x = a[node] ?? 0;\n    const y = b[node] ?? 0;\n    if (x < y) less = true;\n    if (x > y) greater = true;\n  }\n  if (less && greater) return \"concurrent\";\n  return less ? \"before\" : greater ? \"after\" : \"equal\";\n}",
+      "check": "let a: Clock = {}, b: Clock = {}, c: Clock = {};\na = tick(a, \"A\");             // A writes\nconst sent = a;\nb = receive(b, \"B\", sent);    // B reads A's write, then writes\nc = tick(c, \"C\");             // C writes without seeing anything\nif (compare(sent, b) !== \"before\") throw new Error(\"causal\");\nif (compare(b, sent) !== \"after\") throw new Error(\"reverse\");\nif (compare(b, c) !== \"concurrent\") throw new Error(\"concurrent\");\nif (compare(b, { ...b }) !== \"equal\") throw new Error(\"equal\");\nconst m = merge(b, c);\nif (compare(b, m) !== \"before\" || compare(c, m) !== \"before\") {\n  throw new Error(\"merge is an upper bound\");\n}\nif (JSON.stringify(merge(b, c)) !== JSON.stringify(merge(merge(b, c), c))) {\n  throw new Error(\"merge must be idempotent\");\n}"
+    },
+    {
+      "language": "python",
+      "code": "Clock = dict[str, int]\n\n\ndef tick(c: Clock, node: str) -> Clock:\n    return {**c, node: c.get(node, 0) + 1}\n\n\ndef merge(a: Clock, b: Clock) -> Clock:\n    return {n: max(a.get(n, 0), b.get(n, 0)) for n in a.keys() | b.keys()}\n\n\ndef receive(local: Clock, node: str, msg: Clock) -> Clock:\n    return tick(merge(local, msg), node)\n\n\ndef compare(a: Clock, b: Clock) -> str:\n    nodes = a.keys() | b.keys()\n    less = any(a.get(n, 0) < b.get(n, 0) for n in nodes)\n    greater = any(a.get(n, 0) > b.get(n, 0) for n in nodes)\n    if less and greater:\n        return \"concurrent\"\n    return \"before\" if less else \"after\" if greater else \"equal\"",
+      "check": "a = tick({}, \"A\")\nb = receive({}, \"B\", a)\nc = tick({}, \"C\")\nassert compare(a, b) == \"before\" and compare(b, a) == \"after\"\nassert compare(b, c) == \"concurrent\"\nassert merge(b, c) == merge(c, b) == merge(merge(b, c), c)\nassert merge(b, c) == {\"A\": 1, \"B\": 1, \"C\": 1}"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Amazon Dynamo",
+      "where": "The 2007 Dynamo paper attaches a vector clock to every object version; versions with incomparable clocks are returned together for the client to reconcile."
+    },
+    {
+      "system": "Riak",
+      "where": "Each object carries causal context, first as vector clocks and since Riak 2.0 as dotted version vectors; concurrent writes become siblings."
+    },
+    {
+      "system": "ThreadSanitizer",
+      "where": "The race detector in Clang, GCC and Go keeps a vector clock per thread and per synchronisation object to decide whether two memory accesses are ordered by happens-before."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "map",
+      "role": "Maps each node id to its counter; missing entries mean 0."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "Each entry counts the events of one node, and only grows."
+    }
+  ],
+  "operations": [
+    {
+      "name": "tick (local event)",
+      "time": "O(1)",
+      "note": "O(n) when clocks are copied immutably, as here."
+    },
+    {
+      "name": "merge (on receive)",
+      "time": "O(n)",
+      "note": "n is the number of nodes in the clocks."
+    },
+    {
+      "name": "compare",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(n) per event or object version, for n nodes that have ever written",
+  "advantages": [
+    "Detects concurrency exactly: incomparable clocks mean neither event could have seen the other.",
+    "Needs no synchronised physical clocks; skewed or wrong wall-clock time has no effect on the order it reports.",
+    "Merge is an entry-wise maximum, commutative, associative and idempotent, so clocks converge however messages are duplicated or reordered."
+  ],
+  "disadvantages": [
+    "Size grows with the number of nodes that ever wrote, so systems with many clients prune entries and risk false conflicts.",
+    "It reports a conflict but does not resolve it: concurrent versions still need an application merge.",
+    "Every message or stored version carries the whole vector, O(n) overhead per item."
+  ],
+  "often_used_with": [
+    {
+      "id": "lww-register",
+      "why": "A store can use vector clocks to detect concurrent writes and fall back to last-writer-wins only for those."
+    },
+    {
+      "id": "g-counter",
+      "why": "Both are state-based convergent types merged by entry-wise maximum over node ids, and often sit in the same replication layer."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "g-counter",
+      "difference": "A G-counter has the same shape and merge but is read as the sum of its entries; a vector clock is never summed, only compared entry by entry to order events."
+    },
+    {
+      "id": "lww-register",
+      "difference": "An LWW register orders writes totally by timestamp and silently drops the loser; a vector clock orders them partially and reveals that they conflict."
+    }
+  ]
+}

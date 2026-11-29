@@ -1,0 +1,124 @@
+{
+  "id": "edge-list",
+  "name": "Edge list",
+  "aliases": [
+    "edge array",
+    "coordinate list (COO)"
+  ],
+  "family": "graph-representations",
+  "level": "concrete",
+  "definition": "A graph layout as a flat sequence of edges, each a pair (u, v) or a triple (u, v, weight), with no index by vertex. It is the usual format in which graphs are stored in files and exchanged between programs.",
+  "diagnosis": "Only edges are stored, unindexed: O(E) space and O(1) append, but both 'neighbours of v' and 'is u-v an edge' cost O(E) unless the list is sorted. Vertices with no edge are absent unless listed separately.",
+  "choose_when": "The algorithm handles each edge as a unit regardless of its endpoints' other edges (Kruskal sorts edges by weight, Bellman-Ford relaxes every edge in each round), or the graph is being loaded, streamed or written before building an indexed layout.",
+  "analogies": [
+    {
+      "title": "Guest book of handshakes",
+      "text": "Each line of the book records one handshake: two names and the time. Counting handshakes is counting lines, but finding everyone Ana greeted means reading the whole book.",
+      "breaks": "A guest book is in time order; an edge list has whatever order it was written in, unless it is sorted."
+    },
+    {
+      "title": "Airline route file",
+      "text": "A file with one line per route, origin, destination and fare, is easy to append to and to sort by fare; finding every flight out of Lyon means reading every line.",
+      "breaks": "An airline publishes timetables indexed by airport as well; an edge list alone has no index."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Edge = [from: number, to: number, weight: number];\n\n// Parse \"u v w\" lines, the shape of many graph dataset files.\nconst parseEdges = (text: string): Edge[] =>\n  text.trim().split(\"\\n\").map((line) => {\n    const [u, v, w = \"1\"] = line.trim().split(/\\s+/);\n    return [Number(u), Number(v), Number(w)];\n  });\n\n// Edge-at-a-time algorithms only need the flat list.\nfunction outDegrees(n: number, edges: Edge[]): number[] {\n  const deg = new Array(n).fill(0);\n  for (const [u] of edges) deg[u]++;\n  return deg;\n}\n\nconst byWeight = (edges: Edge[]): Edge[] =>\n  [...edges].sort((a, b) => a[2] - b[2]);\n\n// Build the indexed layout once neighbour queries are needed.\nfunction toAdjacency(n: number, edges: Edge[]): number[][] {\n  const adj: number[][] = Array.from({ length: n }, () => []);\n  for (const [u, v] of edges) adj[u].push(v);\n  return adj;\n}",
+      "check": "const edges = parseEdges('0 1 4\\n1 2 1\\n0 2 7\\n2 3\\n');\nif (edges.length !== 4 || edges[3][2] !== 1) throw new Error('parse');\nif (outDegrees(4, edges).join() !== '2,1,1,0') throw new Error('degrees');\nif (byWeight(edges).map((e) => e[2]).join() !== '1,1,4,7') throw new Error('sort');\nif (toAdjacency(4, edges)[0].join() !== '1,2') throw new Error('adjacency');"
+    },
+    {
+      "language": "python",
+      "code": "Edge = tuple[int, int, float]\n\n\ndef bellman_ford(n: int, edges: list[Edge], source: int) -> list[float]:\n    \"\"\"Relaxes every edge n - 1 times: the edge list is all it reads.\"\"\"\n    dist = [float(\"inf\")] * n\n    dist[source] = 0.0\n    for _ in range(n - 1):\n        changed = False\n        for u, v, w in edges:\n            if dist[u] + w < dist[v]:\n                dist[v] = dist[u] + w\n                changed = True\n        if not changed:\n            break\n    for u, v, w in edges:\n        if dist[u] + w < dist[v]:\n            raise ValueError(\"negative cycle reachable from source\")\n    return dist",
+      "check": "edges = [(0, 1, 4.0), (0, 2, 5.0), (1, 2, -3.0), (2, 3, 2.0)]\nassert bellman_ford(4, edges, 0) == [0.0, 4.0, 1.0, 3.0]\nassert bellman_ford(5, edges, 0)[4] == float(\"inf\")\ntry:\n    bellman_ford(3, [(0, 1, 1.0), (1, 2, -2.0), (2, 1, 1.0)], 0)\n    raise AssertionError(\"negative cycle missed\")\nexcept ValueError:\n    pass"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "SNAP",
+      "where": "The Stanford Large Network Dataset Collection distributes graphs as text edge lists, one 'FromNodeId ToNodeId' pair per line."
+    },
+    {
+      "system": "NetworkX",
+      "where": "networkx.read_edgelist and write_edgelist read and write one edge per line, with optional edge data."
+    },
+    {
+      "system": "PyTorch Geometric",
+      "where": "A graph's connectivity is the edge_index tensor of shape [2, num_edges], an edge list in two parallel rows."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "dynamic-array",
+      "role": "The growable sequence of edges."
+    },
+    {
+      "id": "tuple",
+      "role": "Each edge is a fixed pair or triple: source, target, optional weight."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "The vertex ids stored in each edge."
+    }
+  ],
+  "operations": [
+    {
+      "name": "append edge",
+      "time": "O(1)",
+      "note": "Amortized."
+    },
+    {
+      "name": "iterate all edges",
+      "time": "O(E)"
+    },
+    {
+      "name": "test edge u-v",
+      "time": "O(E)",
+      "note": "O(log E) if sorted by (u, v)."
+    },
+    {
+      "name": "list neighbours of v",
+      "time": "O(E)"
+    },
+    {
+      "name": "sort by weight",
+      "time": "O(E log E)"
+    },
+    {
+      "name": "convert to adjacency list",
+      "time": "O(V + E)"
+    }
+  ],
+  "space": "O(E)",
+  "advantages": [
+    "O(E) memory with no per-vertex overhead, the smallest of the three layouts for sparse graphs.",
+    "Trivial to append to, stream, split across machines or store as a text file.",
+    "Sorting edges by weight, as Kruskal needs, is one sort of the list."
+  ],
+  "disadvantages": [
+    "Neighbour listing and edge tests cost O(E), so traversals need conversion to an adjacency list first.",
+    "Isolated vertices do not appear and must be listed separately.",
+    "Duplicate edges are not detected without sorting or a hash set."
+  ],
+  "often_used_with": [
+    {
+      "id": "kruskal",
+      "why": "Kruskal sorts the edge list by weight and scans it once."
+    },
+    {
+      "id": "bellman-ford",
+      "why": "Bellman-Ford relaxes every edge in each round, reading the edge list V - 1 times."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "adjacency-list",
+      "difference": "An edge list is one flat sequence of all edges; an adjacency list groups edges under their source vertex so neighbours are found in O(deg v)."
+    },
+    {
+      "id": "adjacency-matrix",
+      "difference": "An edge list stores only existing edges in O(E); an adjacency matrix reserves a cell for every possible pair in O(V^2)."
+    }
+  ]
+}

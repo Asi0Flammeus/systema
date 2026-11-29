@@ -1,0 +1,114 @@
+{
+  "id": "decorator",
+  "name": "Decorator",
+  "aliases": [
+    "wrapper (decorator sense)"
+  ],
+  "family": "structural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "structural"
+  ],
+  "definition": "A pattern in which a wrapper object implements the same interface as the object it holds, forwards each call to it and adds behaviour before or after, so responsibilities are added to one object at run time by stacking wrappers. GoF intent: attach additional responsibilities to an object dynamically; decorators provide a flexible alternative to subclassing for extending functionality.",
+  "diagnosis": "Same interface in and out, one wrapped Component, and stackable: wrappers compose in any order and number, and the client cannot tell a decorated object from a plain one.",
+  "choose_when": "You need to add optional, combinable behaviours (buffering, compression, logging, caching) to individual objects and a subclass per combination would explode.",
+  "analogies": [
+    {
+      "title": "Layers of clothing",
+      "text": "A person (ConcreteComponent) puts on a sweater, then a raincoat (ConcreteDecorators); each layer adds a property (warmth, waterproofing) while the person inside is unchanged and still walks the same way.",
+      "breaks": "Clothes can be removed from the middle of the stack; removing an inner decorator means rebuilding the chain."
+    },
+    {
+      "title": "Camera lens filters",
+      "text": "Filters screw onto the lens one on another; each alters the light that passes through, and the camera still takes pictures through the same mount."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Component\ninterface Source {\n  read(): string;\n}\n\n// ConcreteComponent\nclass StringSource implements Source {\n  constructor(private readonly text: string) {}\n  read(): string {\n    return this.text;\n  }\n}\n\n// Decorator: same interface, holds one Component.\nabstract class SourceDecorator implements Source {\n  constructor(protected readonly inner: Source) {}\n  read(): string {\n    return this.inner.read();\n  }\n}\n\n// ConcreteDecorators: add one responsibility each.\nclass Trimmed extends SourceDecorator {\n  read(): string {\n    return super.read().trim();\n  }\n}\nclass Shouting extends SourceDecorator {\n  read(): string {\n    return super.read().toUpperCase() + \"!\";\n  }\n}\n\nconst plain = new StringSource(\"  hello  \");\nconst loud = new Shouting(new Trimmed(plain));",
+      "check": "if (plain.read() !== \"  hello  \") throw new Error(\"component changed\");\nif (loud.read() !== \"HELLO!\") throw new Error(\"stack wrong: \" + loud.read());\nconst other = new Trimmed(new Shouting(plain)).read();\nif (other !== \"HELLO  !\") throw new Error(\"order should matter: \" + other);"
+    },
+    {
+      "language": "python",
+      "code": "import io\n\n\nclass Source:  # Component\n    def read(self) -> str:\n        raise NotImplementedError\n\n\nclass StringSource(Source):  # ConcreteComponent\n    def __init__(self, text: str) -> None:\n        self.text = text\n\n    def read(self) -> str:\n        return self.text\n\n\nclass SourceDecorator(Source):  # Decorator\n    def __init__(self, inner: Source) -> None:\n        self.inner = inner\n\n    def read(self) -> str:\n        return self.inner.read()\n\n\nclass Trimmed(SourceDecorator):  # ConcreteDecorator\n    def read(self) -> str:\n        return super().read().strip()\n\n\nclass Shouting(SourceDecorator):  # ConcreteDecorator\n    def read(self) -> str:\n        return super().read().upper() + \"!\"\n\n\nloud = Shouting(Trimmed(StringSource(\"  hello  \")))\n# Standard library decorator: buffering added around a raw stream.\nbuffered = io.BufferedReader(io.BytesIO(b\"data\"))  # type: ignore[arg-type]",
+      "check": "assert loud.read() == \"HELLO!\"\nassert Trimmed(Shouting(StringSource(\" a \"))).read() == \"A !\"\nassert buffered.read() == b\"data\"",
+      "note": "Python's @decorator syntax wraps a function in another function; it is related but is a language feature, not this object pattern."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.io.FilterInputStream subclasses (BufferedInputStream, DataInputStream, GZIPInputStream) each wrap another InputStream and are stacked: new DataInputStream(new BufferedInputStream(in))."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.Collections.unmodifiableList and synchronizedList return a List that wraps the given List and adds a restriction or locking to each call."
+    },
+    {
+      "system": "Python",
+      "where": "io.BufferedReader wraps a raw binary stream and adds buffering behind the same read interface."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "interface",
+      "role": "The Component contract that both the wrapped object and every decorator implement."
+    },
+    {
+      "term": "object composition",
+      "role": "Each decorator holds a reference to exactly one Component and forwards to it."
+    }
+  ],
+  "operations": [
+    {
+      "name": "call through k decorators",
+      "time": "O(k)",
+      "note": "Each layer adds one forwarding call on top of the component's own cost."
+    }
+  ],
+  "advantages": [
+    "Behaviours combine freely: k optional features need k decorator classes instead of up to 2^k subclasses.",
+    "Responsibilities are added to one object at run time, leaving other instances of the same class unchanged.",
+    "Each decorator is small and testable alone because it holds one concern."
+  ],
+  "disadvantages": [
+    "Object identity breaks: the decorated object is a different reference, so equality checks and instanceof tests against the concrete class fail.",
+    "Long stacks are hard to debug: a stack trace or a breakpoint passes through many near-identical forwarding frames.",
+    "The result depends on wrapping order (trim then shout differs from shout then trim), and nothing enforces the right order.",
+    "Every method of a wide interface must be forwarded, even those the decorator does not change."
+  ],
+  "often_used_with": [
+    {
+      "id": "composite",
+      "why": "Decorators and composites share the Component interface, so a decorated node can sit anywhere in a composite tree."
+    },
+    {
+      "id": "factory-method",
+      "why": "A factory method or builder assembles the decorator stack so clients do not repeat the wrapping order."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "proxy",
+      "difference": "A decorator adds behaviour and is stacked by the client around an object it supplies; a proxy controls access to its subject, often creates or locates it itself, and is not meant to be stacked."
+    },
+    {
+      "id": "adapter",
+      "difference": "A decorator keeps the interface identical and adds behaviour; an adapter changes the interface and adds none."
+    },
+    {
+      "id": "composite",
+      "difference": "A decorator wraps exactly one Component; a composite aggregates many."
+    },
+    {
+      "id": "chain-of-responsibility",
+      "difference": "Every decorator in a stack runs and always forwards; in a chain of responsibility one handler takes the request and usually stops the chain."
+    },
+    {
+      "id": "middleware",
+      "difference": "Middleware is a chain of functions over a request in a framework pipeline, each choosing whether to call next; a decorator is an object that wraps one other object behind the same interface."
+    }
+  ]
+}

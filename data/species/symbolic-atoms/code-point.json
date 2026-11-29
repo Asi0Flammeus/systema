@@ -1,0 +1,135 @@
+{
+  "id": "code-point",
+  "name": "Code point",
+  "aliases": [
+    "Unicode scalar value",
+    "rune (Go)",
+    "char (Rust)"
+  ],
+  "family": "symbolic-atoms",
+  "level": "primitive",
+  "definition": "A number in the Unicode codespace, 0 to 0x10FFFF (21 bits), that names one abstract character, written U+0041 for 'A' or U+1F600 for the grinning face. A Unicode scalar value is a code point outside the surrogate range U+D800 to U+DFFF; in memory it is held in a 32-bit integer and for storage it is encoded as code units.",
+  "diagnosis": "It names a character independently of any encoding: U+00E9 is the same number whether written as 2 UTF-8 bytes or 1 UTF-16 unit. It is still not what a reader sees as one character: e plus a combining acute accent is two code points and one grapheme.",
+  "choose_when": "You process text by character rather than by storage: iterating, classifying (letter, digit), case mapping, converting between encodings, or counting characters against a limit.",
+  "analogies": [
+    {
+      "title": "Catalogue numbers in a museum",
+      "text": "Every object has one catalogue number, and the number stays the same whichever label format or language the museum prints it in. The number is the code point; each printed label format is an encoding into code units.",
+      "breaks": "A museum object is one thing; a visible character may be assembled from several code points (a base letter plus accents)."
+    },
+    {
+      "title": "Telephone numbers with a country prefix",
+      "text": "The top 5 bits select one of 17 planes, like a country code, and the low 16 bits are the number within the plane. Most everyday text lives in plane 0, the Basic Multilingual Plane."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// A code point is a number from 0 to 0x10FFFF.\nconst smile = \"\\u{1F600}\";\nconst cp = smile.codePointAt(0)!; // 0x1f600\nconst back = String.fromCodePoint(cp) === smile; // true\nconst count = [...smile].length; // 1: for-of iterates code points\n\n// Encode one scalar value as UTF-8 code units.\nfunction utf8(cp: number): number[] {\n  if (cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {\n    throw new RangeError(\"not a Unicode scalar value\");\n  }\n  if (cp < 0x80) return [cp];\n  if (cp < 0x800) return [0xc0 | (cp >> 6), 0x80 | (cp & 63)];\n  if (cp < 0x10000) {\n    return [\n      0xe0 | (cp >> 12),\n      0x80 | ((cp >> 6) & 63),\n      0x80 | (cp & 63),\n    ];\n  }\n  return [\n    0xf0 | (cp >> 18),\n    0x80 | ((cp >> 12) & 63),\n    0x80 | ((cp >> 6) & 63),\n    0x80 | (cp & 63),\n  ];\n}\n\n// e + combining acute accent: two code points, one visible character.\nconst points = [...\"e\\u0301\"].length; // 2",
+      "check": "if (cp !== 0x1f600 || !back || count !== 1) throw new Error('basics');\nconst enc = new TextEncoder();\nfor (const c of [0x41, 0xe9, 0x7ff, 0x800, 0x20ac, 0xffff, 0x10000, 0x1f600, 0x10ffff]) {\n  if (utf8(c).join() !== Array.from(enc.encode(String.fromCodePoint(c))).join()) throw new Error('utf8 ' + c.toString(16));\n}\nlet threw = false;\ntry { utf8(0xd800); } catch { threw = true; }\nif (!threw) throw new Error('surrogate accepted');\nif (points !== 2) throw new Error('combining');"
+    },
+    {
+      "language": "python",
+      "code": "smile = \"\\U0001F600\"\ncp = ord(smile)                        # 128512 == 0x1F600\nplane, offset = cp >> 16, cp & 0xFFFF  # 1, 0xF600\nlength = len(smile)                    # 1: str counts code points\n\n\ndef utf8(cp: int) -> bytes:\n    if not 0 <= cp <= 0x10FFFF or 0xD800 <= cp <= 0xDFFF:\n        raise ValueError(\"not a Unicode scalar value\")\n    if cp < 0x80:\n        return bytes([cp])\n    if cp < 0x800:\n        return bytes([0xC0 | cp >> 6, 0x80 | cp & 63])\n    if cp < 0x10000:\n        return bytes([0xE0 | cp >> 12, 0x80 | cp >> 6 & 63,\n                      0x80 | cp & 63])\n    return bytes([0xF0 | cp >> 18, 0x80 | cp >> 12 & 63,\n                  0x80 | cp >> 6 & 63, 0x80 | cp & 63])\n\n\ndecomposed = \"e\\u0301\"  # e + combining acute accent\npoints = len(decomposed)  # 2 code points, one visible character",
+      "check": "assert cp == 0x1F600 and (plane, offset) == (1, 0xF600) and length == 1\nfor c in (0x41, 0xE9, 0x7FF, 0x800, 0x20AC, 0xFFFF, 0x10000, 0x1F600, 0x10FFFF):\n    assert utf8(c) == chr(c).encode(\"utf-8\"), hex(c)\ntry:\n    utf8(0xDFFF)\n    raise AssertionError(\"surrogate accepted\")\nexcept ValueError:\n    pass\nassert points == 2 and chr(0x1F600) == smile"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Unicode Standard",
+      "where": "Defines the codespace U+0000 to U+10FFFF as 17 planes of 65536 code points, and the scalar values as all of them except the surrogates."
+    },
+    {
+      "system": "Python",
+      "where": "str is a sequence of code points: len counts them, ord and chr convert, and CPython stores 1, 2 or 4 bytes per code point (PEP 393)."
+    },
+    {
+      "system": "Rust",
+      "where": "char is a 4-byte Unicode scalar value; a surrogate cannot be a char, and str::chars() decodes UTF-8 into chars."
+    },
+    {
+      "system": "Go",
+      "where": "rune is an alias for int32 holding a code point; for range over a string decodes UTF-8 into runes."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "unsigned-integer",
+      "role": "The code point is an unsigned number below 0x110000, held in a 32-bit integer."
+    }
+  ],
+  "operations": [
+    {
+      "name": "encode to UTF-8 or UTF-16",
+      "time": "O(1)",
+      "note": "1 to 4 UTF-8 units, or 1 or 2 UTF-16 units."
+    },
+    {
+      "name": "decode from code units",
+      "time": "O(1)",
+      "note": "Reads at most 4 units; must reject overlong forms and surrogates."
+    },
+    {
+      "name": "look up a property (category, case)",
+      "time": "O(1)",
+      "note": "Through multi-level tables generated from the Unicode Character Database."
+    }
+  ],
+  "space": "4 bytes in memory; 1 to 4 bytes when encoded",
+  "bit_layout": {
+    "width_bits": 32,
+    "width_note": "21 bits of codespace stored in 32: Rust char, C char32_t, Go rune (int32). A UTF-32 code unit is a code point.",
+    "fields": [
+      {
+        "name": "unused",
+        "bits": 11,
+        "meaning": "Always zero: the codespace ends at 0x10FFFF."
+      },
+      {
+        "name": "plane",
+        "bits": 5,
+        "meaning": "0 to 16. Plane 0 is the Basic Multilingual Plane, plane 1 holds most emoji."
+      },
+      {
+        "name": "offset",
+        "bits": 16,
+        "meaning": "Position within the plane, 0x0000 to 0xFFFF."
+      }
+    ],
+    "example": {
+      "value": "U+1F600 (grinning face)",
+      "bits": "00000000000 00001 1111011000000000",
+      "note": "Plane 1, offset 0xF600."
+    }
+  },
+  "advantages": [
+    "One number per character independent of encoding, so comparison, classification and conversion work on it directly.",
+    "Fixed width in memory (32 bits): the i-th code point of a UTF-32 or Python string is reached in O(1).",
+    "Every Unicode property (letter, digit, uppercase mapping) is keyed by code point."
+  ],
+  "disadvantages": [
+    "4 bytes each when held as an array, against 1 byte per ASCII character in UTF-8.",
+    "Not a user-perceived character: flags, skin-tone emoji and accented letters may be several code points, so reversing or truncating by code point can still break text.",
+    "The same visible text can be different code point sequences (precomposed U+00E9 against e + U+0301) until it is normalised (NFC, NFD)."
+  ],
+  "often_used_with": [
+    {
+      "id": "code-unit",
+      "why": "Every code point travels as 1 to 4 code units; encoding and decoding convert between the two."
+    },
+    {
+      "id": "trie",
+      "why": "A trie over text branches on one code point per level, so non-ASCII keys share prefixes correctly."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "code-unit",
+      "difference": "A code unit is one fixed-width storage piece of an encoding (a UTF-8 byte, a UTF-16 unit); a code point is the character's number, which takes 1 to 4 such pieces."
+    },
+    {
+      "id": "string",
+      "difference": "A string is a sequence; a code point is one element of the character sequence a string encodes, and a string's length may count code units instead."
+    }
+  ]
+}

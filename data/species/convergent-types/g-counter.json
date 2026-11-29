@@ -1,0 +1,103 @@
+{
+  "id": "g-counter",
+  "name": "G-counter",
+  "aliases": [
+    "grow-only counter",
+    "GCounter"
+  ],
+  "family": "convergent-types",
+  "level": "concrete",
+  "tags": [
+    "crdt",
+    "distributed"
+  ],
+  "definition": "A state-based CRDT counter that can only be incremented: each replica keeps a map from replica id to count, increments only its own entry, and merges another replica's state by taking the entry-wise maximum. Its value is the sum of all entries, and all replicas that have received the same increments agree on it, in whatever order and however often states were exchanged.",
+  "diagnosis": "Each replica writes only its own slot, so slots never conflict and the maximum per slot loses nothing; the counter's value is the sum. A counter that also decrements needs two of them (PN-counter), because a maximum cannot undo an increment.",
+  "choose_when": "Several replicas or devices must count events (views, likes, requests) without coordinating on each increment, and the count only ever grows.",
+  "analogies": [
+    {
+      "title": "Tally sheets per door",
+      "text": "At a stadium every gate keeps its own clicker count. Head office collects sheets in any order, possibly twice, and for each gate keeps the highest number it has seen; the attendance is the sum over gates.",
+      "breaks": "A gate clicker can be reset by hand; a G-counter's entries can never go down, or the maximum would hide the reset."
+    },
+    {
+      "title": "Pages read per family member",
+      "text": "Each person writes only on their own line of the fridge chart. Merging two copies of the chart line by line keeps the larger number, and the family total is the sum of the lines.",
+      "breaks": "Two family members could share a line; replicas must have unique ids, or their increments overwrite instead of add."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class GCounter {\n  private counts = new Map<string, number>();\n  constructor(readonly replica: string) {}\n\n  increment(by = 1): void {\n    if (by < 0 || !Number.isInteger(by)) throw new RangeError(\"grow only\");\n    const mine = this.counts.get(this.replica) ?? 0;\n    this.counts.set(this.replica, mine + by);\n  }\n\n  value(): number {\n    let sum = 0;\n    for (const n of this.counts.values()) sum += n;\n    return sum;\n  }\n\n  // Entry-wise max: commutative, associative and idempotent.\n  merge(other: GCounter): void {\n    for (const [id, n] of other.counts) {\n      this.counts.set(id, Math.max(this.counts.get(id) ?? 0, n));\n    }\n  }\n}",
+      "check": "const a = new GCounter(\"a\"), b = new GCounter(\"b\"), c = new GCounter(\"c\");\na.increment(3);\nb.increment(2);\nc.increment();\na.merge(b);\na.merge(b); // duplicate delivery changes nothing\nc.merge(a);\nb.merge(c);\na.merge(c);\nfor (const r of [a, b, c]) {\n  if (r.value() !== 6) throw new Error(r.replica + \" \" + r.value());\n}\nlet threw = false;\ntry { a.increment(-1); } catch { threw = true; }\nif (!threw) throw new Error(\"decrement must be refused\");"
+    },
+    {
+      "language": "python",
+      "code": "class GCounter:\n    def __init__(self, replica: str) -> None:\n        self.replica = replica\n        self.counts: dict[str, int] = {}\n\n    def increment(self, by: int = 1) -> None:\n        if by < 0:\n            raise ValueError(\"a G-counter only grows\")\n        self.counts[self.replica] = self.counts.get(self.replica, 0) + by\n\n    def value(self) -> int:\n        return sum(self.counts.values())\n\n    def merge(self, other: \"GCounter\") -> None:\n        for rid, n in other.counts.items():\n            self.counts[rid] = max(self.counts.get(rid, 0), n)",
+      "check": "import itertools\n\nreplicas = [GCounter(r) for r in \"xyz\"]\nfor i, r in enumerate(replicas):\n    r.increment(i + 1)\nstates = [dict(r.counts) for r in replicas]\nresults = set()\nfor order in itertools.permutations(range(3)):\n    g = GCounter(\"w\")\n    for i in order + order:  # every order, each state delivered twice\n        other = GCounter(\"tmp\")\n        other.counts = states[i]\n        g.merge(other)\n    results.add(g.value())\nassert results == {6}, results"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Akka Distributed Data",
+      "where": "akka.cluster.ddata.GCounter, replicated between cluster nodes by gossip; PNCounter is built from two of them."
+    },
+    {
+      "system": "riak_dt",
+      "where": "The Erlang CRDT library behind Riak data types has a riak_dt_gcounter module; Riak's counter type is the PN-counter built on it."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "map",
+      "role": "Replica id to that replica's count; missing entries are 0."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "Each entry is a non-negative count that only grows."
+    }
+  ],
+  "operations": [
+    {
+      "name": "increment",
+      "time": "O(1)"
+    },
+    {
+      "name": "value",
+      "time": "O(n)",
+      "note": "n is the number of replicas that have ever incremented; can be cached."
+    },
+    {
+      "name": "merge",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(n) for n replicas that have ever incremented",
+  "advantages": [
+    "Increments need no coordination or network round trip: each replica updates locally and converges later.",
+    "Merge is commutative, associative and idempotent, so states can be gossiped in any order, duplicated or retransmitted.",
+    "No increment is ever lost, unlike a last-writer-wins counter where concurrent updates overwrite each other."
+  ],
+  "disadvantages": [
+    "Cannot decrement; a PN-counter doubles the state to allow it.",
+    "State grows with every replica id that ever wrote, and retired ids cannot be dropped without coordination.",
+    "Reads are only eventually consistent: a replica's value omits increments it has not yet merged."
+  ],
+  "often_used_with": [
+    {
+      "id": "vector-clock",
+      "why": "Same entry-wise maximum over replica ids; systems that gossip one usually gossip the other."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "vector-clock",
+      "difference": "Same state and merge, different reading: a G-counter is summed to a count, a vector clock is compared entry by entry to order events."
+    },
+    {
+      "id": "mutex",
+      "difference": "A mutex-guarded counter is exact at every moment but needs coordination per increment; a G-counter needs none and is exact only after replicas merge."
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "id": "template-method",
+  "name": "Template method",
+  "aliases": [
+    "template method pattern",
+    "hook method"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern in which a base class method (the template method) fixes the sequence of an algorithm's steps and calls abstract or overridable step methods, which subclasses implement without changing the sequence. GoF intent: define the skeleton of an algorithm in an operation, deferring some steps to subclasses; Template Method lets subclasses redefine certain steps of an algorithm without changing the algorithm's structure.",
+  "diagnosis": "Inversion of control by inheritance: the base class owns the control flow and calls down into subclass methods (hooks), and subclasses never call the skeleton's steps in another order.",
+  "choose_when": "Several variants of one procedure share the same sequence of steps and differ only in some of them, and the sequence itself must not be changed by the variants.",
+  "analogies": [
+    {
+      "title": "House floor plans from a builder",
+      "text": "The builder's process is fixed (foundation, frame, plumbing, wiring, finish); a buyer chooses the finish and fixtures for some steps but cannot have the roof built before the walls.",
+      "breaks": "A builder may agree to change the order for a price; a template method makes the order unchangeable by subclasses."
+    },
+    {
+      "title": "Tax return form",
+      "text": "The form fixes the order of sections and the totals computed from them; each taxpayer fills in their own figures in the blanks (abstract steps), and some optional boxes default to zero (hooks)."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Row = Record<string, string | number>;\n\n// AbstractClass: the template method fixes the order of steps.\nabstract class Exporter {\n  export(rows: Row[]): string {\n    const out = [this.header(rows)];\n    for (const row of rows) out.push(this.formatRow(row));\n    const footer = this.footer(rows);\n    if (footer !== null) out.push(footer);\n    return out.join(\"\\n\");\n  }\n  protected abstract header(rows: Row[]): string; // primitive step\n  protected abstract formatRow(row: Row): string; // primitive step\n  protected footer(_rows: Row[]): string | null {  // hook, default\n    return null;\n  }\n}\n\n// ConcreteClasses: fill in the steps, never the order.\nclass CsvExporter extends Exporter {\n  protected header(rows: Row[]): string {\n    return Object.keys(rows[0] ?? {}).join(\",\");\n  }\n  protected formatRow(row: Row): string {\n    return Object.values(row).join(\",\");\n  }\n}\nclass MarkdownExporter extends CsvExporter {\n  protected header(rows: Row[]): string {\n    const cols = Object.keys(rows[0] ?? {});\n    return `| ${cols.join(\" | \")} |\\n|${cols.map(() => \"---|\").join(\"\")}`;\n  }\n  protected formatRow(row: Row): string {\n    return `| ${Object.values(row).join(\" | \")} |`;\n  }\n  protected footer(rows: Row[]): string {\n    return `${rows.length} rows`;\n  }\n}\n\nconst rows: Row[] = [{ id: 1, name: \"ada\" }, { id: 2, name: \"alan\" }];",
+      "check": "const csv = new CsvExporter().export(rows);\nif (csv !== \"id,name\\n1,ada\\n2,alan\") throw new Error(csv);\nconst md = new MarkdownExporter().export(rows).split(\"\\n\");\nif (md[1] !== \"|---|---|\" || md[2] !== \"| 1 | ada |\") throw new Error(md.join());\nif (md[md.length - 1] !== \"2 rows\") throw new Error(\"hook not used\");"
+    },
+    {
+      "language": "python",
+      "code": "import socketserver\nfrom abc import ABC, abstractmethod\n\n\nclass Report(ABC):  # AbstractClass\n    def render(self, data: list[int]) -> str:  # template method\n        lines = [self.title()]\n        lines += [self.line(x) for x in data]\n        lines.append(self.summary(data))\n        return \"\\n\".join(lines)\n\n    @abstractmethod\n    def title(self) -> str: ...\n\n    @abstractmethod\n    def line(self, x: int) -> str: ...\n\n    def summary(self, data: list[int]) -> str:  # hook\n        return f\"total {sum(data)}\"\n\n\nclass SalesReport(Report):  # ConcreteClass\n    def title(self) -> str:\n        return \"Sales\"\n\n    def line(self, x: int) -> str:\n        return f\"- {x} EUR\"\n\n\n# Standard library: BaseRequestHandler.__init__ is the template,\n# calling setup(), handle(), finish() in that order.\nsteps: list[str] = []\n\n\nclass Handler(socketserver.BaseRequestHandler):\n    def setup(self) -> None: steps.append(\"setup\")\n    def handle(self) -> None: steps.append(\"handle\")\n    def finish(self) -> None: steps.append(\"finish\")",
+      "check": "out = SalesReport().render([3, 4])\nassert out == \"Sales\\n- 3 EUR\\n- 4 EUR\\ntotal 7\", out\nHandler(None, (\"localhost\", 0), None)  # no socket is opened\nassert steps == [\"setup\", \"handle\", \"finish\"]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.util.AbstractList implements iterator, indexOf, equals and the rest on top of the two abstract steps get(int) and size(); java.io.InputStream.read(byte[]) loops over the abstract read()."
+    },
+    {
+      "system": "Python",
+      "where": "socketserver.BaseRequestHandler's constructor calls setup(), handle() and finish() in a fixed order; unittest.TestCase.run calls setUp, the test method, then tearDown."
+    },
+    {
+      "system": "React (class components)",
+      "where": "React calls componentDidMount, shouldComponentUpdate and render in an order React fixes, and subclasses of React.Component override only those hooks."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "inheritance",
+      "role": "Subclasses supply the steps by overriding methods of the base class."
+    },
+    {
+      "term": "abstract method",
+      "role": "Primitive steps every subclass must implement."
+    },
+    {
+      "term": "hook method",
+      "role": "An overridable step with a default, often empty, implementation."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "The shared sequence exists once, so a fix to the procedure applies to every variant.",
+    "Subclasses cannot get the order wrong, because they never call the steps themselves.",
+    "Hooks with defaults let a variant override only what differs (here MarkdownExporter adds a footer)."
+  ],
+  "disadvantages": [
+    "The variation is fixed per subclass at compile time; mixing steps from two variants needs a new subclass.",
+    "Fragile base class: subclasses depend on when and how often the base calls each step, so changing the skeleton can break them silently.",
+    "Readers must jump between the base and the subclass to follow one execution."
+  ],
+  "often_used_with": [
+    {
+      "id": "factory-method",
+      "why": "A factory method is often one step of a template method, letting subclasses pick the object the skeleton uses."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "strategy",
+      "difference": "Template method varies steps through inheritance and the variant is fixed per subclass; strategy varies a whole algorithm through a delegate object that can be swapped per instance at run time."
+    },
+    {
+      "id": "factory-method",
+      "difference": "A factory method is a single overridable step that creates an object; a template method is the fixed skeleton that calls such steps."
+    },
+    {
+      "id": "state-pattern",
+      "difference": "A template method's steps never change for a given object; the state pattern replaces an object's behaviour delegate as its state changes at run time."
+    }
+  ]
+}

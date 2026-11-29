@@ -1,0 +1,117 @@
+{
+  "id": "consistent-hash-ring",
+  "name": "Consistent hash ring",
+  "aliases": [
+    "consistent hashing",
+    "hash ring",
+    "ketama"
+  ],
+  "family": "hash-tables",
+  "level": "concrete",
+  "tags": [
+    "hashing"
+  ],
+  "definition": "A sorted array of positions on a circular hash space (for example 0 to 2^32 - 1), each owned by a node, usually through many virtual points per node. A key is assigned to the owner of the first position at or after its own hash, wrapping past the top.",
+  "diagnosis": "Adding or removing one of n nodes reassigns only the keys in the arcs that node owns, about 1/n of them; plain hash modulo n reassigns almost every key when n changes.",
+  "choose_when": "You spread keys over a set of servers or shards that grows and shrinks, and moving a key is expensive (a cache miss, a data transfer).",
+  "analogies": [
+    {
+      "title": "Clock face with guards",
+      "text": "Guards stand at fixed minutes around a clock face (node positions). Each visitor arrives at the minute given by their name (the key hash) and walks clockwise to the first guard. When a guard leaves, only the visitors in that guard's stretch walk on to the next one.",
+      "breaks": "A guard covers only one stretch; with virtual points a node stands at dozens of minutes so that the stretches even out."
+    },
+    {
+      "title": "Delivery zones along a ring road",
+      "text": "Depots sit along a circular road and each serves the houses from the previous depot up to itself. Opening a depot splits one zone; the other zones keep their customers.",
+      "breaks": "Real zones are drawn by distance; the ring assigns strictly in one direction, so a house just past a depot goes to the next one."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "const fnv1a = (s: string): number => {\n  let h = 0x811c9dc5;\n  for (let i = 0; i < s.length; i++) {\n    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);\n  }\n  return h >>> 0;\n};\n\nclass HashRing {\n  private points: { hash: number; node: string }[] = [];\n\n  constructor(private replicas = 100) {}\n\n  add(node: string): void {\n    for (let r = 0; r < this.replicas; r++) {\n      this.points.push({ hash: fnv1a(`${node}#${r}`), node });\n    }\n    this.points.sort((a, b) => a.hash - b.hash);\n  }\n\n  remove(node: string): void {\n    this.points = this.points.filter((p) => p.node !== node);\n  }\n\n  // Owner of the first point at or after the key's hash, wrapping.\n  lookup(key: string): string | undefined {\n    const p = this.points;\n    if (p.length === 0) return undefined;\n    const h = fnv1a(key);\n    let lo = 0;\n    let hi = p.length;\n    while (lo < hi) {\n      const mid = (lo + hi) >> 1;\n      if (p[mid].hash < h) lo = mid + 1;\n      else hi = mid;\n    }\n    return p[lo % p.length].node;\n  }\n}",
+      "check": "const ring = new HashRing();\nif (ring.lookup(\"x\") !== undefined) throw new Error(\"empty ring\");\nfor (const n of [\"a\", \"b\", \"c\"]) ring.add(n);\nconst keys = Array.from({ length: 3000 }, (_, i) => \"user:\" + i);\nconst before = keys.map((k) => ring.lookup(k));\nfor (const n of [\"a\", \"b\", \"c\"]) {\n  if (!before.includes(n)) throw new Error(\"node unused \" + n);\n}\nring.add(\"d\");\nconst after = keys.map((k) => ring.lookup(k));\nlet moved = 0;\nafter.forEach((n, i) => {\n  if (n !== before[i]) {\n    moved++;\n    if (n !== \"d\") throw new Error(\"key moved between old nodes\");\n  }\n});\nif (moved === 0 || moved > keys.length / 2) throw new Error(\"moved \" + moved);\nring.remove(\"d\");\nif (keys.some((k, i) => ring.lookup(k) !== before[i])) throw new Error(\"rm\");"
+    },
+    {
+      "language": "python",
+      "code": "import bisect\nimport zlib\n\n\nclass HashRing:\n    def __init__(self, replicas: int = 100) -> None:\n        self.replicas = replicas\n        self.hashes: list[int] = []  # sorted positions on the ring\n        self.owners: list[str] = []  # owners[i] owns hashes[i]\n\n    @staticmethod\n    def _hash(text: str) -> int:\n        return zlib.crc32(text.encode())  # 0 .. 2**32 - 1\n\n    def add(self, node: str) -> None:\n        for r in range(self.replicas):\n            h = self._hash(f\"{node}#{r}\")\n            i = bisect.bisect_left(self.hashes, h)\n            self.hashes.insert(i, h)\n            self.owners.insert(i, node)\n\n    def remove(self, node: str) -> None:\n        kept = [(h, o) for h, o in zip(self.hashes, self.owners)\n                if o != node]\n        self.hashes = [h for h, _ in kept]\n        self.owners = [o for _, o in kept]\n\n    def lookup(self, key: str) -> str | None:\n        if not self.hashes:\n            return None\n        i = bisect.bisect_left(self.hashes, self._hash(key))\n        return self.owners[i % len(self.owners)]  # wrap past the top",
+      "check": "ring = HashRing()\nassert ring.lookup(\"x\") is None\nfor n in \"abc\":\n    ring.add(n)\nkeys = [f\"user:{i}\" for i in range(3000)]\nbefore = [ring.lookup(k) for k in keys]\nassert set(before) == {\"a\", \"b\", \"c\"}\nring.add(\"d\")\nafter = [ring.lookup(k) for k in keys]\nmoved = [a for a, b in zip(after, before) if a != b]\nassert moved and set(moved) == {\"d\"} and len(moved) < len(keys) / 2\nring.remove(\"d\")\nassert [ring.lookup(k) for k in keys] == before"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Amazon Dynamo",
+      "where": "The 2007 Dynamo paper partitions keys with consistent hashing over a ring of virtual nodes, each physical host owning several tokens."
+    },
+    {
+      "system": "Apache Cassandra",
+      "where": "Each node owns num_tokens positions (vnodes) on the token ring; a partition key's token picks the first owner clockwise, and replicas follow on the ring."
+    },
+    {
+      "system": "memcached clients",
+      "where": "The ketama algorithm (libmemcached, many client libraries) maps servers to points on a 32-bit ring so that adding a server remaps only a fraction of cached keys."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Holds the virtual points sorted by ring position, with their owners."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "A position on the 32-bit ring, produced by hashing a key or a virtual point name."
+    },
+    {
+      "id": "binary-search",
+      "role": "Finds the first point at or after a key's hash in the sorted array."
+    },
+    {
+      "term": "hash function",
+      "role": "Places both keys and virtual points uniformly on the ring."
+    }
+  ],
+  "operations": [
+    {
+      "name": "lookup owner of a key",
+      "time": "O(log(n v))",
+      "note": "Binary search over n nodes times v virtual points."
+    },
+    {
+      "name": "add or remove a node",
+      "time": "O(n v log(n v))",
+      "note": "Re-sorting the point array; about 1/n of the keys change owner."
+    },
+    {
+      "name": "keys moved by a membership change",
+      "time": "O(K / n)",
+      "note": "Expected, for K keys; hash modulo n moves about K (n-1)/n of them."
+    }
+  ],
+  "space": "O(n v) for n nodes with v virtual points each; keys themselves are not stored",
+  "advantages": [
+    "A membership change moves about 1/n of the keys, not nearly all of them.",
+    "Every client computes the same assignment from the same node list, with no coordinator in the lookup path.",
+    "Weights are easy: a node with twice the capacity gets twice the virtual points."
+  ],
+  "disadvantages": [
+    "Without many virtual points per node the arcs are uneven: with one point per node the largest arc is about ln n times the average.",
+    "Lookup is O(log(n v)) rather than the O(1) of hash modulo n.",
+    "All clients must agree on the node list and the hash function, or the same key lands on different nodes."
+  ],
+  "often_used_with": [
+    {
+      "id": "cache-aside",
+      "why": "Client-side sharding of a cache-aside tier picks the cache server for a key with a hash ring."
+    },
+    {
+      "id": "binary-search",
+      "why": "Every lookup is a binary search for the successor of the key's hash."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "chained-hash-table",
+      "difference": "A hash table maps keys to buckets with hash modulo m and rehashes everything when m changes; a hash ring maps keys to nodes by successor on a circle so that changing the node set moves only neighbouring arcs."
+    }
+  ]
+}

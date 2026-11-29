@@ -1,0 +1,122 @@
+{
+  "id": "memoization",
+  "name": "Memoization",
+  "aliases": [
+    "memoisation",
+    "memoize"
+  ],
+  "family": "design-strategies",
+  "level": "pattern",
+  "tags": [
+    "technique",
+    "strategy"
+  ],
+  "definition": "Wrapping a function so that its results are stored in a table keyed by its arguments, and a later call with equal arguments returns the stored result without running the body. It is correct only for a function whose result depends on nothing but its arguments and whose side effects need not be repeated.",
+  "diagnosis": "The cache is keyed by the function's own arguments and is transparent to callers: the memoized function has the same signature and results as the original, it only runs its body less often.",
+  "choose_when": "A pure function is called repeatedly with the same arguments, typically by a recursion with overlapping subproblems, and the arguments are cheap to hash or compare.",
+  "analogies": [
+    {
+      "title": "Times tables learned by heart",
+      "text": "7 x 8 is worked out once, then recalled instantly every later time it comes up. The question is the key, the remembered product is the stored result.",
+      "breaks": "A memorised table lasts a lifetime; a memo table lives as long as the function object or the process, and may be bounded."
+    },
+    {
+      "title": "A help desk log of solved tickets",
+      "text": "Before working a ticket, the agent searches the log for the exact same question and pastes the stored answer if it is there; otherwise they solve it and log it.",
+      "breaks": "A human matches similar questions; memoization needs equal keys, and a JavaScript Map treats two separately built arrays [1, 2] as different keys."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function memoize<A, R>(fn: (arg: A) => R): (arg: A) => R {\n  const cache = new Map<A, R>();\n  return (arg: A): R => {\n    if (cache.has(arg)) return cache.get(arg)!;\n    const result = fn(arg);\n    cache.set(arg, result);\n    return result;\n  };\n}\n\nlet calls = 0;\n// The recursive calls go through the wrapper, so each n runs once.\nconst fib: (n: number) => bigint = memoize((n: number): bigint => {\n  calls++;\n  return n < 2 ? BigInt(n) : fib(n - 1) + fib(n - 2);\n});",
+      "check": "if (fib(90) !== 2880067194370816120n) throw new Error(\"fib(90) wrong\");\nif (calls !== 91) throw new Error(\"each n once, got \" + calls);\nfib(90);\nif (calls !== 91) throw new Error(\"second call must hit the cache\");"
+    },
+    {
+      "language": "python",
+      "code": "from functools import cache\n\n\n@cache\ndef ways(n: int) -> int:\n    \"\"\"Ways to climb n stairs taking 1 or 2 steps at a time.\"\"\"\n    return 1 if n <= 1 else ways(n - 1) + ways(n - 2)\n\n\n# What @cache does underneath, for one hashable argument:\ndef memoize(fn):\n    table = {}\n\n    def wrapper(arg):\n        if arg not in table:\n            table[arg] = fn(arg)\n        return table[arg]\n\n    return wrapper",
+      "check": "assert ways(100) == 573147844013817084101\nassert ways.cache_info().currsize == 101\nruns = []\nsq = memoize(lambda x: runs.append(x) or x * x)\nassert [sq(3), sq(3), sq(4)] == [9, 9, 16] and runs == [3, 4]",
+      "note": "functools.cache (3.9+) is lru_cache(maxsize=None): unbounded. lru_cache(maxsize=n) bounds it with least-recently-used eviction."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "functools.lru_cache memoizes by the tuple of arguments with optional LRU bounding; functools.cache is its unbounded form, and cache_info() reports hits and misses."
+    },
+    {
+      "system": "React",
+      "where": "useMemo recomputes a value only when an entry of its dependency array changes; React.memo skips re-rendering a component whose props are shallowly equal."
+    },
+    {
+      "system": "Lodash",
+      "where": "_.memoize caches by the first argument in a MapCache unless a resolver function computes the key; the cache is exposed as memoized.cache."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "map",
+      "role": "The table from argument key to stored result."
+    },
+    {
+      "term": "term:pure function",
+      "role": "Same arguments, same result, no needed side effects: the condition for a cached result to be correct."
+    },
+    {
+      "term": "term:closure",
+      "role": "The wrapper captures the table and the original function."
+    }
+  ],
+  "operations": [
+    {
+      "name": "call with cached arguments",
+      "time": "O(1)",
+      "note": "Average, plus the cost of hashing the arguments."
+    },
+    {
+      "name": "first call with new arguments",
+      "time": "cost of the body",
+      "note": "Plus one table insertion."
+    }
+  ],
+  "space": "O(k) for k distinct argument keys, unless bounded",
+  "advantages": [
+    "Makes an exponential recursion polynomial without restructuring it: memoized fib(n) runs its body n + 1 times instead of about 1.6^n.",
+    "Computes only the states actually reached, unlike bottom-up DP which fills the whole table.",
+    "Added as a wrapper or decorator; callers and the function body are unchanged."
+  ],
+  "disadvantages": [
+    "Wrong for impure functions: one that reads the clock or mutable globals returns stale results.",
+    "An unbounded cache grows with every distinct argument, a memory leak in a long-lived process unless it is bounded.",
+    "Arguments must be usable as keys: Python raises TypeError on a list argument, JavaScript Maps compare objects by identity.",
+    "Recursion depth is unchanged: the first call of a deep memoized recursion can still overflow the stack."
+  ],
+  "often_used_with": [
+    {
+      "id": "recursion",
+      "why": "Memoization is applied to recursive functions whose calls overlap."
+    },
+    {
+      "id": "dynamic-programming",
+      "why": "Memoized recursion is the top-down way to carry out a DP."
+    },
+    {
+      "id": "lru-cache",
+      "why": "A bounded memo table is an LRU cache; functools.lru_cache evicts the least recently used argument tuple."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "dynamic-programming",
+      "difference": "Memoization is the caching of a function's results; dynamic programming is the strategy of solving a problem through a recurrence over overlapping states, which may or may not use memoization."
+    },
+    {
+      "id": "lru-cache",
+      "difference": "An LRU cache is a bounded key-value store with an eviction policy, usable for any lookup; memoization is caching a pure function by its arguments, in an LRU cache or in an unbounded dict."
+    },
+    {
+      "id": "cache-aside",
+      "difference": "Cache-aside caches reads from an external store that can change, so it needs invalidation or expiry; memoization caches a pure computation, which never goes stale."
+    }
+  ]
+}

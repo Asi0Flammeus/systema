@@ -32,11 +32,14 @@ The reader is a developer building a precise shared vocabulary. Every sentence m
   - Types are stripped, not checked: still write TypeScript that would pass `tsc --strict`.
 - **specimens**: 1 to 4 places it lives in a well-known system (a language runtime, a database, a kernel, a
   framework, a protocol), with the specific location or name. Only what you are sure of.
-- **primitives**: what it is built from. `{ "id", "role" }` for a species on a roster, `{ "term", "role" }` for a
-  building block outside the registry (hash function, comparison, closure). In the structures kingdom every card
-  must reach an atom (the `atoms` class: bit, byte, integers, floats, boolean, code unit, code point, enum tag,
-  pointer, null, unit) by following `id` links, so link the atom or a lower structure by id rather than naming it
-  as a `term`. Only the `bit` card may have none.
+- **primitives**: what it is built from, the way down the chain. `{ "id", "role" }` for a species on a roster,
+  `{ "term", "role" }` for a building block outside the registry (hash function, comparison, closure). In the Data
+  kingdom every card must rest on an atom (the `atoms` class: bit, byte, integers, floats, boolean, code unit, code
+  point, enum tag, pointer, null, unit) by following `id` links, so link the atom or a lower structure by id
+  rather than naming it as a `term`. Only the `bit` card may have none.
+- **fulfilled_by** (abstract types only): the concrete structures that fulfil the contract, `{ "id", "role" }`.
+  A layout is not what a contract is built from, so it goes here and never in `primitives`: a stack is fulfilled by
+  a dynamic array, it is not made of one.
 - **operations**: the core operations with time (and `space` when an operation needs extra). Put average versus
   worst, or "amortized", in `note`. Leave it `[]` for a pattern where complexity does not apply. Fill top-level
   `space` when it applies.
@@ -45,11 +48,13 @@ The reader is a developer building a precise shared vocabulary. Every sentence m
 - **often_used_with**, **confused_with**: links by id, each with its sentence. `confused_with[].difference` is the
   sentence that ends the argument. Aim for at least one `confused_with` per species when a real confusion exists;
   cross-kingdom links are welcome (an algorithm to the structure it needs).
-- **nature**: the structures kingdom has three levels. `primitive-type`: an atom, a fixed pattern of bits handled
-  as one value (only in the `atoms` class). `abstract-type`: a contract, operations and their meaning with no
-  representation (list, map, stack). `concrete-structure`: a layout that fulfils a contract (array, rope, hash
-  table). Procedures kingdom: `algorithm`, `technique` (families under Strategies), `pattern` (design patterns
-  and flow).
+- **level**: the position in the chain `primitive > abstract > concrete > pattern > algorithm > node > graph`.
+  Data kingdom: `primitive` (an atom, a fixed pattern of bits handled as one value; only in the `atoms` class),
+  `abstract` (a contract: operations and their meaning, no representation; list, map, stack), `concrete` (a layout
+  that fulfils a contract; array, rope, hash table). Code kingdom: `pattern` (a design pattern, a technique, a
+  shape of flow) or `algorithm` (a recipe with input, output and cost). `node` and `graph` take no species yet.
+- **tags** (optional): free lower-case slugs for what cuts across families (`gof`, `technique`, `resilience`,
+  `probabilistic`, `immutable`). Searchable in the app.
 - **bit_layout** (atoms only, required there): `width_bits`, the `fields` from the most significant bit to the
   least (their `bits` add up to `width_bits`), and one `example` whose `bits` string has one space-separated group
   per field. Use `width_note` for the other widths the species comes in. Model card for an atom:

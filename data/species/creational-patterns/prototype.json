@@ -1,0 +1,103 @@
+{
+  "id": "prototype",
+  "name": "Prototype",
+  "aliases": [
+    "clone"
+  ],
+  "family": "creational-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "creational"
+  ],
+  "definition": "A pattern in which each ConcretePrototype implements a clone operation declared by the Prototype interface, and the Client creates new objects by asking a configured instance to copy itself instead of calling a constructor. GoF intent: specify the kinds of objects to create using a prototypical instance, and create new objects by copying this prototype.",
+  "diagnosis": "The kind of object to create is an instance, not a class: the client calls clone() without knowing the concrete class. A copy constructor copies an object whose class the caller names, and a JavaScript prototype chain delegates lookups and copies nothing.",
+  "choose_when": "Variants differ by configuration rather than by class, are costly to initialise, or are chosen at run time (editor palettes, loaded plugins, game prefabs), so copying a preconfigured instance beats a factory per variant.",
+  "analogies": [
+    {
+      "title": "Photocopying a filled-in form",
+      "text": "Keep one master form with the usual fields already filled (the prototype), copy it, and change only the name on each copy. Nobody fills in a blank form from scratch.",
+      "breaks": "A photocopy is always complete; a clone must decide for each nested object whether it is shared (shallow) or copied (deep)."
+    },
+    {
+      "title": "Taking a cutting from a plant",
+      "text": "A gardener propagates a variety by cutting an existing plant rather than breeding it again from seed. The cutting has every trait of the parent and then grows on its own.",
+      "breaks": "A cutting never shares a stem with its parent; a shallow clone still shares its mutable parts with the original."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Prototype\ninterface Shape {\n  clone(): Shape;\n  describe(): string;\n}\n// ConcretePrototypes\nclass Circle implements Shape {\n  constructor(public radius: number, public color: string) {}\n  clone(): Circle {\n    return new Circle(this.radius, this.color);\n  }\n  describe(): string {\n    return `${this.color} circle r=${this.radius}`;\n  }\n}\nclass Polygon implements Shape {\n  constructor(public points: [number, number][], public color: string) {}\n  clone(): Polygon {\n    // Deep copy: the clone must not share the mutable points array.\n    const pts = this.points.map(([x, y]): [number, number] => [x, y]);\n    return new Polygon(pts, this.color);\n  }\n  describe(): string {\n    return `${this.color} polygon of ${this.points.length} points`;\n  }\n}\n// Client: creates by copying registered instances, never by class.\nconst palette = new Map<string, Shape>([\n  [\"dot\", new Circle(1, \"black\")],\n  [\"triangle\", new Polygon([[0, 0], [1, 0], [0, 1]], \"red\")],\n]);\nfunction create(name: string): Shape {\n  const prototype = palette.get(name);\n  if (!prototype) throw new Error(`no prototype ${name}`);\n  return prototype.clone();\n}",
+      "check": "const a = create(\"triangle\");\nif (!(a instanceof Polygon)) throw new Error(\"wrong class\");\na.points.push([2, 2]);\nif (palette.get(\"triangle\")!.describe() !== \"red polygon of 3 points\") {\n  throw new Error(\"clone shares state with its prototype\");\n}\nif (a === palette.get(\"triangle\")) throw new Error(\"must be a new object\");\nif (create(\"dot\").describe() !== \"black circle r=1\") throw new Error(\"dot\");"
+    },
+    {
+      "language": "python",
+      "code": "import copy\n\n\nclass Prototype:\n    def clone(self) -> \"Prototype\":\n        return copy.deepcopy(self)  # copies nested objects too\n\n\nclass Enemy(Prototype):  # ConcretePrototype\n    def __init__(self, kind: str, hp: int, loot: list[str]) -> None:\n        self.kind, self.hp, self.loot = kind, hp, loot\n\n\n# Client: a registry of configured instances, cloned on demand.\nregistry: dict[str, Prototype] = {\n    \"goblin\": Enemy(\"goblin\", 7, [\"coin\"]),\n    \"troll\": Enemy(\"troll\", 30, [\"club\", \"coin\"]),\n}\n\n\ndef spawn(name: str) -> Prototype:\n    return registry[name].clone()",
+      "check": "t = spawn(\"troll\")\nassert isinstance(t, Enemy) and t is not registry[\"troll\"]\nt.loot.append(\"gem\")\nt.hp -= 5\nassert registry[\"troll\"].loot == [\"club\", \"coin\"]\nassert registry[\"troll\"].hp == 30\nassert spawn(\"goblin\").kind == \"goblin\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "Object.clone() together with the Cloneable marker interface; ArrayList.clone() and HashMap.clone() return shallow copies."
+    },
+    {
+      "system": "Python",
+      "where": "copy.copy and copy.deepcopy call a class's __copy__ and __deepcopy__ hooks when present; deepcopy keeps a memo dict so shared and cyclic references are copied once."
+    },
+    {
+      "system": "Unity",
+      "where": "Object.Instantiate(prefab) clones a configured prefab GameObject together with its components and children."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "term:shallow or deep copy",
+      "role": "What clone() does; the choice per field decides which state the copy shares."
+    },
+    {
+      "term": "term:interface",
+      "role": "The Prototype type, through which the client calls clone()."
+    },
+    {
+      "id": "map",
+      "role": "The prototype registry, from a name to a configured instance."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "New kinds of object are added at run time by registering an instance, with no new class.",
+    "Avoids a hierarchy of creator classes that would mirror the product hierarchy.",
+    "Skips expensive initialisation (parsing, loading assets) by copying an instance that already paid for it."
+  ],
+  "disadvantages": [
+    "Every ConcretePrototype must implement clone correctly, deciding shallow or deep per field, including in subclasses.",
+    "Cyclic object graphs need a memo of already copied objects, as copy.deepcopy keeps, or the copy recurses forever.",
+    "Java's clone() is protected on Object, bypasses constructors and fights final fields, so Java code often prefers copy constructors or factories."
+  ],
+  "often_used_with": [
+    {
+      "id": "abstract-factory",
+      "why": "A factory can hold one prototype per product and clone it, so one factory class serves every family."
+    },
+    {
+      "id": "composite",
+      "why": "Cloning a composite copies a whole subtree, as when an editor duplicates a group of shapes."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "factory-method",
+      "difference": "Factory method chooses the concrete class by subclassing the creator; prototype chooses it by which instance is copied, so no creator subclass is needed."
+    },
+    {
+      "id": "memento",
+      "difference": "A memento copies an object's state to restore that same object later; a prototype copies an object to obtain a new, independent one."
+    },
+    {
+      "id": "flyweight",
+      "difference": "Flyweight shares one instance among many users to save memory; prototype gives each user its own copy."
+    }
+  ]
+}

@@ -1,0 +1,113 @@
+{
+  "id": "visitor",
+  "name": "Visitor",
+  "aliases": [
+    "double dispatch visitor"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern that moves an operation over a fixed set of element classes into a separate Visitor class with one visit method per element class; each element's accept method calls the visit method for its own class (double dispatch), so new operations are added without changing the elements. GoF intent: represent an operation to be performed on the elements of an object structure; Visitor lets you define a new operation without changing the classes of the elements on which it operates.",
+  "diagnosis": "Double dispatch: the code that runs depends on both the element's concrete class (through accept) and the visitor's concrete class (through visitX), and adding an operation touches no element class.",
+  "choose_when": "The set of element classes (AST node kinds, document parts) is stable but new operations over them (type checking, printing, optimization) are added often.",
+  "analogies": [
+    {
+      "title": "Building inspector",
+      "text": "An inspector (ConcreteVisitor) walks through a building, and each room (Element) says what kind it is, kitchen, bathroom or bedroom, so the inspector applies that room's checklist; a fire inspector and an electrical inspector visit the same rooms with different checklists.",
+      "breaks": "Adding a new kind of room means every inspector needs a new checklist, which is the pattern's known cost."
+    },
+    {
+      "title": "Tax auditor and customs officer",
+      "text": "Each item in a shipment presents its category; the auditor and the customs officer each have one rule per category, and new officials can be added without relabelling the goods."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Visitor: one method per ConcreteElement class.\ninterface Visitor<R> {\n  visitNum(e: Num): R;\n  visitAdd(e: Add): R;\n  visitMul(e: Mul): R;\n}\n\n// Element: accept dispatches to the right visit method.\ninterface Expr {\n  accept<R>(v: Visitor<R>): R;\n}\n\n// ConcreteElements: stable, never edited for new operations.\nclass Num implements Expr {\n  constructor(readonly value: number) {}\n  accept<R>(v: Visitor<R>): R { return v.visitNum(this); }\n}\nclass Add implements Expr {\n  constructor(readonly l: Expr, readonly r: Expr) {}\n  accept<R>(v: Visitor<R>): R { return v.visitAdd(this); }\n}\nclass Mul implements Expr {\n  constructor(readonly l: Expr, readonly r: Expr) {}\n  accept<R>(v: Visitor<R>): R { return v.visitMul(this); }\n}\n\n// ConcreteVisitors: each one is a whole new operation.\nclass Evaluate implements Visitor<number> {\n  visitNum(e: Num): number { return e.value; }\n  visitAdd(e: Add): number { return e.l.accept(this) + e.r.accept(this); }\n  visitMul(e: Mul): number { return e.l.accept(this) * e.r.accept(this); }\n}\nclass Print implements Visitor<string> {\n  visitNum(e: Num): string { return String(e.value); }\n  visitAdd(e: Add): string {\n    return `(${e.l.accept(this)} + ${e.r.accept(this)})`;\n  }\n  visitMul(e: Mul): string {\n    return `${e.l.accept(this)} * ${e.r.accept(this)}`;\n  }\n}\n\n// ObjectStructure: 2 * (20 + 1)\nconst expr = new Mul(new Num(2), new Add(new Num(20), new Num(1)));",
+      "check": "if (expr.accept(new Evaluate()) !== 42) throw new Error(\"evaluate\");\nconst printed = expr.accept(new Print());\nif (printed !== \"2 * (20 + 1)\") throw new Error(printed);"
+    },
+    {
+      "language": "python",
+      "code": "import ast\n\n\n# Standard library visitor: NodeVisitor.visit dispatches on the\n# node's class name to visit_<ClassName>, else generic_visit.\nclass NameCollector(ast.NodeVisitor):  # ConcreteVisitor\n    def __init__(self) -> None:\n        self.names: list[str] = []\n\n    def visit_Name(self, node: ast.Name) -> None:\n        self.names.append(node.id)\n\n    def visit_Call(self, node: ast.Call) -> None:\n        for arg in node.args:  # skip the called function's name\n            self.visit(arg)\n\n\ntree = ast.parse(\"total = price * qty + len(items)\")\ncollector = NameCollector()\ncollector.visit(tree)\n\n\n# The dispatch core, as NodeVisitor.visit does it:\ndef visit(visitor: object, node: ast.AST) -> object:\n    method = getattr(visitor, \"visit_\" + type(node).__name__, None)\n    if method is None:\n        raise TypeError(f\"no visit method for {type(node).__name__}\")\n    return method(node)",
+      "check": "assert collector.names == [\"total\", \"price\", \"qty\", \"items\"], collector.names\nseen: list[int] = []\nclass Ints:\n    def visit_Constant(self, node: ast.Constant) -> None:\n        seen.append(node.value)\nvisit(Ints(), ast.Constant(7))\nassert seen == [7]",
+      "note": "Python dispatches by name lookup instead of accept/visit double dispatch; the effect, one method per node class, is the same."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "ast.NodeVisitor and ast.NodeTransformer: subclasses define visit_Name, visit_Call and so on, and visit() dispatches by node class name."
+    },
+    {
+      "system": "Java",
+      "where": "javax.lang.model.element.ElementVisitor is used by annotation processors; java.nio.file.FileVisitor is called by Files.walkFileTree for each directory and file."
+    },
+    {
+      "system": "Clang",
+      "where": "RecursiveASTVisitor lets a tool override VisitFunctionDecl, VisitCallExpr and other Visit methods per AST node class."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "double dispatch",
+      "role": "accept selects by element class, then visitX selects by visitor class."
+    },
+    {
+      "id": "composite",
+      "role": "The object structure visited is usually a composite tree."
+    },
+    {
+      "term": "method overloading or naming",
+      "role": "One visit entry per element class, by overload or by naming convention."
+    }
+  ],
+  "operations": [
+    {
+      "name": "apply an operation to the structure",
+      "time": "O(n)",
+      "note": "n elements, one accept and one visit call each."
+    }
+  ],
+  "advantages": [
+    "A new operation is one new class; element classes stay untouched and closed.",
+    "All the code for one operation is in one place instead of spread across every element class.",
+    "A visitor can accumulate state across the traversal (symbol tables, counts) without storing it in the elements."
+  ],
+  "disadvantages": [
+    "Adding an element class forces a change to the Visitor interface and to every ConcreteVisitor.",
+    "Elements must expose enough public state for visitors to work, which weakens encapsulation.",
+    "accept and visit boilerplate in every class, and the double dispatch is hard to follow for newcomers."
+  ],
+  "often_used_with": [
+    {
+      "id": "composite",
+      "why": "Visitors traverse composite object structures such as syntax trees."
+    },
+    {
+      "id": "interpreter",
+      "why": "Operations other than evaluation over an interpreter's expression classes are written as visitors."
+    },
+    {
+      "id": "abstract-syntax-tree",
+      "why": "Compilers run successive passes (resolution, type checking, code generation) as visitors over the AST."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "iterator",
+      "difference": "An iterator hands elements to the client, which decides what to do; a visitor is handed to the elements, and each element picks the visitor method for its own class."
+    },
+    {
+      "id": "interpreter",
+      "difference": "Interpreter puts each operation into the element classes; visitor takes operations out of them, trading easy new operations for hard new element classes."
+    },
+    {
+      "id": "tagged-union",
+      "difference": "Pattern matching over a tagged union gives the same per-variant dispatch with compiler-checked exhaustiveness and no accept methods; visitor emulates it in languages without sum types."
+    }
+  ]
+}

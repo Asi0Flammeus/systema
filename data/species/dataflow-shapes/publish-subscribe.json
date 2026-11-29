@@ -1,0 +1,116 @@
+{
+  "id": "publish-subscribe",
+  "name": "Publish-subscribe",
+  "aliases": [
+    "pub/sub",
+    "topic-based messaging"
+  ],
+  "family": "dataflow-shapes",
+  "level": "pattern",
+  "tags": [
+    "messaging",
+    "decoupling",
+    "dataflow"
+  ],
+  "definition": "A messaging arrangement in which publishers send messages to named topics on an intermediary (a broker or event bus), and the intermediary delivers a copy of each message to every subscriber registered for that topic. Publishers and subscribers know topic names, never each other.",
+  "diagnosis": "An intermediary routes by topic and fans out: the publisher is anonymous to subscribers and does not know how many exist, and every subscriber gets its own copy.",
+  "choose_when": "One event must reach a changing set of independent consumers, possibly in other processes, and the producer must not be coupled to who they are or how many there are.",
+  "analogies": [
+    {
+      "title": "Radio broadcasting",
+      "text": "A station (publisher) transmits on a frequency (topic); every radio tuned to it (subscriber) hears the same program, and the station does not know who is listening.",
+      "breaks": "A radio that is off misses the broadcast for good; durable brokers can keep messages for subscribers that reconnect."
+    },
+    {
+      "title": "Mailing list",
+      "text": "Posting to the list address (topic) sends a copy to every member (subscriber) through the list server (broker); the poster never sees the member list.",
+      "breaks": "A mailing list stores every post; plain pub/sub brokers such as Redis keep nothing."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Handler = (message: string) => void;\n\nclass Broker {\n  private topics = new Map<string, Set<Handler>>();\n\n  subscribe(topic: string, handler: Handler): () => void {\n    let subs = this.topics.get(topic);\n    if (!subs) this.topics.set(topic, (subs = new Set()));\n    subs.add(handler);\n    return () => subs.delete(handler);\n  }\n\n  // Returns how many subscribers will receive it; delivery is later.\n  publish(topic: string, message: string): number {\n    const subs = [...(this.topics.get(topic) ?? [])];\n    for (const handler of subs) queueMicrotask(() => handler(message));\n    return subs.length;\n  }\n}",
+      "check": "const bus = new Broker();\nconst a: string[] = [];\nconst b: string[] = [];\nconst stopA = bus.subscribe(\"orders\", (m) => a.push(m));\nbus.subscribe(\"orders\", (m) => b.push(m));\nbus.subscribe(\"stock\", (m) => b.push(\"stock:\" + m));\nif (bus.publish(\"orders\", \"o1\") !== 2) throw new Error(\"fan-out count\");\nif (a.length !== 0) throw new Error(\"publisher must not run handlers\");\nawait Promise.resolve();\nstopA();\nbus.publish(\"orders\", \"o2\");\nif (bus.publish(\"nobody\", \"x\") !== 0) throw new Error(\"empty topic\");\nawait Promise.resolve();\nif (a.join() !== \"o1\" || b.join() !== \"o1,o2\") throw new Error(a + \"|\" + b);"
+    },
+    {
+      "language": "python",
+      "code": "from collections import defaultdict\nfrom collections.abc import Callable\n\nHandler = Callable[[str], None]\n\n\nclass Broker:\n    def __init__(self) -> None:\n        self._topics: defaultdict[str, list[Handler]] = defaultdict(list)\n\n    def subscribe(self, topic: str, handler: Handler) -> Callable[[], None]:\n        self._topics[topic].append(handler)\n        return lambda: self._topics[topic].remove(handler)\n\n    def publish(self, topic: str, message: str) -> int:\n        handlers = list(self._topics.get(topic, ()))\n        for handler in handlers:  # each gets its own call\n            handler(message)\n        return len(handlers)",
+      "check": "bus = Broker()\na, b = [], []\nstop = bus.subscribe(\"orders\", a.append)\nbus.subscribe(\"orders\", b.append)\nassert bus.publish(\"orders\", \"o1\") == 2\nstop()\nbus.publish(\"orders\", \"o2\")\nassert bus.publish(\"none\", \"x\") == 0\nassert a == [\"o1\"] and b == [\"o1\", \"o2\"], (a, b)",
+      "note": "Delivery here is synchronous to stay short; a real broker queues per subscriber so a slow one cannot stall the publisher."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Redis",
+      "where": "PUBLISH channel message and SUBSCRIBE / PSUBSCRIBE; delivery is fire and forget, and a disconnected subscriber misses messages."
+    },
+    {
+      "system": "MQTT",
+      "where": "Clients publish to hierarchical topics and subscribe with + and # wildcards through a broker; retained messages and QoS levels control delivery."
+    },
+    {
+      "system": "Apache Kafka",
+      "where": "Every consumer group receives every record of a topic (pub/sub across groups), while partitions are split among the consumers of one group."
+    },
+    {
+      "system": "Google Cloud Pub/Sub",
+      "where": "Topics and subscriptions: each subscription receives every message published to its topic and tracks acknowledgements separately."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "map",
+      "role": "Topic name to its current subscribers."
+    },
+    {
+      "id": "set",
+      "role": "The subscribers of one topic, so a handler is registered once."
+    },
+    {
+      "id": "queue",
+      "role": "Per-subscriber buffer in a broker, so one slow subscriber does not block the others."
+    }
+  ],
+  "operations": [
+    {
+      "name": "subscribe",
+      "time": "O(1)"
+    },
+    {
+      "name": "publish",
+      "time": "O(s)",
+      "note": "s subscribers of the topic, one copy or enqueue each; wildcard matching adds topic-tree cost."
+    }
+  ],
+  "advantages": [
+    "Adding a consumer needs no change to any publisher.",
+    "Publishers and subscribers can live in different processes, languages and deploy cycles, meeting only at topic names.",
+    "One publish fans out to any number of consumers."
+  ],
+  "disadvantages": [
+    "The publisher cannot tell whether anyone received the message, or act on their result.",
+    "Ordering and delivery guarantees (at most once, at least once) depend on the broker and are easy to assume wrongly.",
+    "Control flow becomes invisible in the code: finding everything that reacts to an event means searching for its topic name."
+  ],
+  "often_used_with": [
+    {
+      "id": "event-sourcing",
+      "why": "Stored events are published so read models and other services update their projections."
+    },
+    {
+      "id": "idempotency-key",
+      "why": "At-least-once brokers redeliver, so subscribers deduplicate by a message id."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "observer",
+      "difference": "An observer registers on the subject itself, which calls it directly; in publish-subscribe both sides talk to a broker and never hold references to each other."
+    },
+    {
+      "id": "producer-consumer",
+      "difference": "Producer-consumer hands each item to exactly one consumer; publish-subscribe gives every subscriber its own copy."
+    }
+  ]
+}

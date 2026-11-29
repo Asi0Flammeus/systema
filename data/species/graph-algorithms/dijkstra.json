@@ -1,0 +1,125 @@
+{
+  "id": "dijkstra",
+  "name": "Dijkstra's algorithm",
+  "aliases": [
+    "Dijkstra",
+    "shortest path first",
+    "SPF"
+  ],
+  "family": "graph-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "graph"
+  ],
+  "definition": "A single-source shortest-path algorithm for graphs whose edge weights are all nonnegative. It repeatedly settles the unsettled vertex with the smallest tentative distance, whose distance is then final, and relaxes its out-edges: a neighbour's tentative distance is lowered when going through the settled vertex is shorter.",
+  "diagnosis": "Each vertex is settled once, in nondecreasing order of distance, and never revised; this greedy step is correct only because no edge weight is negative.",
+  "choose_when": "You need least-cost paths from one source (road networks, link-state routing, latency maps) and every edge weight is zero or positive.",
+  "analogies": [
+    {
+      "title": "A network of burning fuses",
+      "text": "Light the fuse network at the source junction. Fire reaches each junction after the shortest total fuse length to it, and junctions ignite in exactly the order Dijkstra settles them.",
+      "breaks": "Fire burns every fuse at once; the algorithm advances only the single closest unsettled junction per step."
+    },
+    {
+      "title": "A dispatcher's board of best-known times",
+      "text": "The dispatcher pins the city with the smallest known travel time, since any route through a city not yet pinned is already slower, then updates the times of that city's neighbours.",
+      "breaks": "If some road paid you to drive it (a negative weight), a slower city could still lead to a cheaper route and the pin would be wrong."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Edge = [to: number, weight: number];\n\n// Array version: O(V^2), no heap; the right choice on dense graphs.\nfunction dijkstra(adj: Edge[][], source: number): number[] {\n  const n = adj.length;\n  const dist = new Array<number>(n).fill(Infinity);\n  const settled = new Array<boolean>(n).fill(false);\n  dist[source] = 0;\n  for (let round = 0; round < n; round++) {\n    let u = -1;\n    for (let i = 0; i < n; i++) {\n      if (!settled[i] && (u === -1 || dist[i] < dist[u])) u = i;\n    }\n    if (dist[u] === Infinity) break; // the rest is unreachable\n    settled[u] = true;\n    for (const [v, w] of adj[u]) {\n      if (dist[u] + w < dist[v]) dist[v] = dist[u] + w; // relax\n    }\n  }\n  return dist;\n}",
+      "check": "const adj: Edge[][] = [\n  [[1, 4], [2, 1]], [[3, 1]], [[1, 2], [3, 5]], [], [],\n];\nconst d = dijkstra(adj, 0);\nif (d.slice(0, 4).join() !== \"0,3,1,4\") throw new Error(\"dist \" + d);\nif (d[4] !== Infinity) throw new Error(\"vertex 4 is unreachable\");"
+    },
+    {
+      "language": "python",
+      "code": "import heapq\n\n\ndef dijkstra(adj: dict[str, list[tuple[str, int]]],\n             source: str) -> dict[str, int]:\n    dist = {source: 0}\n    frontier = [(0, source)]\n    while frontier:\n        d, u = heapq.heappop(frontier)\n        if d > dist[u]:\n            continue  # stale entry: u was settled more cheaply\n        for v, w in adj.get(u, []):\n            nd = d + w\n            if nd < dist.get(v, nd + 1):\n                dist[v] = nd\n                heapq.heappush(frontier, (nd, v))\n    return dist",
+      "check": "adj = {\"s\": [(\"a\", 4), (\"b\", 1)], \"b\": [(\"a\", 2), (\"c\", 5)],\n       \"a\": [(\"c\", 1)]}\nassert dijkstra(adj, \"s\") == {\"s\": 0, \"a\": 3, \"b\": 1, \"c\": 4}\nassert dijkstra(adj, \"c\") == {\"c\": 0}",
+      "note": "Lazy deletion: instead of decreasing a key, push a new entry and skip outdated ones when popped. The heap may then hold up to E entries."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "OSPF",
+      "where": "RFC 2328 section 16.1 has each router compute the shortest-path tree of its area with Dijkstra's algorithm over the link-state database."
+    },
+    {
+      "system": "IS-IS",
+      "where": "The link-state routing protocol runs the same shortest path first computation over its own link-state database."
+    },
+    {
+      "system": "NetworkX",
+      "where": "dijkstra_path and single_source_dijkstra use a binary heap from heapq."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "priority-queue",
+      "role": "The frontier, keyed by tentative distance, yields the next vertex to settle."
+    },
+    {
+      "id": "adjacency-list",
+      "role": "Gives the out-edges of the settled vertex for relaxation."
+    },
+    {
+      "term": "term:edge relaxation",
+      "role": "Lower dist[v] to dist[u] + w(u, v) when that is smaller."
+    }
+  ],
+  "operations": [
+    {
+      "name": "single-source distances, binary heap",
+      "time": "O((V + E) log V)"
+    },
+    {
+      "name": "single-source distances, Fibonacci heap",
+      "time": "O(E + V log V)",
+      "note": "Decrease-key in O(1) amortized; rarely faster in practice."
+    },
+    {
+      "name": "single-source distances, array scan",
+      "time": "O(V^2)",
+      "note": "Best when E is close to V^2."
+    }
+  ],
+  "space": "O(V), plus up to O(E) heap entries with lazy deletion",
+  "advantages": [
+    "Exact least-cost paths for any nonnegative weights, with a parent link per vertex giving the whole shortest-path tree.",
+    "Can stop as soon as the target is settled, since its distance is then final.",
+    "O((V + E) log V) with a binary heap, far below Bellman-Ford's O(V E) on sparse graphs."
+  ],
+  "disadvantages": [
+    "Wrong with a negative edge: with s->a 1, s->b 2, b->a -2 it settles a at 1 although s->b->a costs 0.",
+    "Explores in every direction around the source; toward a single goal, A* with a good heuristic settles far fewer vertices.",
+    "Decrease-key is missing from most standard heaps, so implementations use lazy deletion and hold extra stale entries."
+  ],
+  "often_used_with": [
+    {
+      "id": "binary-heap",
+      "why": "The usual frontier: push and pop in O(log n)."
+    },
+    {
+      "id": "adjacency-list",
+      "why": "Out-edges per vertex in O(degree) keep relaxation linear in E."
+    },
+    {
+      "id": "fibonacci-heap",
+      "why": "Its O(1) amortized decrease-key gives the O(E + V log V) bound."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "bellman-ford",
+      "difference": "Dijkstra settles each vertex once and fails with negative weights; Bellman-Ford relaxes every edge V - 1 times, accepts negative weights and detects negative cycles, at O(V E)."
+    },
+    {
+      "id": "a-star",
+      "difference": "A* is Dijkstra with the priority g + h instead of g; with h = 0 the two are the same algorithm."
+    },
+    {
+      "id": "breadth-first-search",
+      "difference": "BFS counts edges and needs only a queue; Dijkstra sums weights and needs a priority queue. With unit weights they visit in the same order."
+    }
+  ]
+}

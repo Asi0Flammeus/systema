@@ -1,0 +1,105 @@
+{
+  "id": "interval-tree",
+  "name": "Interval tree",
+  "aliases": [
+    "augmented interval tree"
+  ],
+  "family": "range-and-spatial-trees",
+  "level": "concrete",
+  "definition": "A search tree that stores intervals and finds the ones overlapping a query point or interval without scanning them all. The common layout is a balanced binary search tree keyed by each interval's low endpoint in which every node also stores the largest high endpoint found in its subtree; the centered layout instead splits intervals around a median point.",
+  "diagnosis": "Each node keeps a bound for its whole subtree (the maximum high endpoint), so a search skips every subtree that ends before the query begins. It stores intervals once each and answers overlap, not an aggregate over positions.",
+  "choose_when": "You hold a changing set of intervals (bookings, memory mappings, genomic features, time windows) and repeatedly ask which of them contain a point or overlap a range.",
+  "analogies": [
+    {
+      "title": "Hotel booking ledger with a 'latest checkout' note",
+      "text": "Bookings are filed by arrival date, and each folder of bookings carries a note of the latest checkout inside it. To find who is in the hotel on the 14th, the clerk skips every folder whose latest checkout is before the 14th and every booking arriving after it.",
+      "breaks": "A ledger is not rebalanced; the tree rotates nodes on insert and must recompute the notes of the rotated nodes."
+    },
+    {
+      "title": "Train timetable lookup",
+      "text": "Departures are sorted by start time and each section of the timetable knows the latest arrival among its trains, so 'which trains are running at 10:30' opens only sections whose latest arrival is after 10:30.",
+      "breaks": "A timetable is printed once; the tree accepts inserts and deletes at O(log n) each."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Interval = [number, number]; // closed [low, high]\n\nclass IntervalNode {\n  left: IntervalNode | null = null;\n  right: IntervalNode | null = null;\n  max: number; // largest high endpoint in this subtree\n  constructor(public span: Interval) {\n    this.max = span[1];\n  }\n}\n\nclass IntervalTree {\n  private root: IntervalNode | null = null;\n\n  insert(span: Interval): void {\n    const node = new IntervalNode(span);\n    if (!this.root) {\n      this.root = node;\n      return;\n    }\n    let cur = this.root;\n    for (;;) {\n      cur.max = Math.max(cur.max, span[1]);\n      const side = span[0] < cur.span[0] ? \"left\" : \"right\";\n      const next = cur[side];\n      if (!next) {\n        cur[side] = node;\n        return;\n      }\n      cur = next;\n    }\n  }\n\n  // Every stored interval sharing at least one point with [low, high].\n  overlapping(low: number, high: number): Interval[] {\n    const out: Interval[] = [];\n    const visit = (n: IntervalNode | null): void => {\n      if (!n || n.max < low) return; // nothing below reaches low\n      visit(n.left);\n      if (n.span[0] <= high && low <= n.span[1]) out.push(n.span);\n      if (n.span[0] <= high) visit(n.right); // right starts later\n    };\n    visit(this.root);\n    return out;\n  }\n}",
+      "check": "let seed = 3;\nconst rand = (m: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % m;\nconst t = new IntervalTree(), all: Interval[] = [];\nfor (let i = 0; i < 200; i++) {\n  const a = rand(1000), s: Interval = [a, a + rand(60)];\n  all.push(s); t.insert(s);\n}\nconst key = (xs: Interval[]) => xs.map((s) => s.join(':')).sort().join(',');\nfor (let q = 0; q < 200; q++) {\n  const lo = rand(1100), hi = lo + rand(30);\n  const want = all.filter(([a, b]) => a <= hi && lo <= b);\n  if (key(t.overlapping(lo, hi)) !== key(want)) throw new Error('query ' + lo + ' ' + hi);\n}\nif (new IntervalTree().overlapping(0, 9).length !== 0) throw new Error('empty tree');",
+      "note": "Unbalanced for brevity. A production tree is a red-black or AVL tree whose rotations recompute max from the two children."
+    },
+    {
+      "language": "python",
+      "code": "from __future__ import annotations\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass Node:\n    low: int\n    high: int\n    max: int\n    left: Node | None = None\n    right: Node | None = None\n\n\ndef insert(root: Node | None, low: int, high: int) -> Node:\n    if root is None:\n        return Node(low, high, high)\n    root.max = max(root.max, high)\n    if low < root.low:\n        root.left = insert(root.left, low, high)\n    else:\n        root.right = insert(root.right, low, high)\n    return root\n\n\ndef stab(root: Node | None, point: int) -> list[tuple[int, int]]:\n    \"\"\"All stored intervals [low, high] that contain point.\"\"\"\n    if root is None or root.max < point:\n        return []\n    found = stab(root.left, point)\n    if root.low <= point <= root.high:\n        found.append((root.low, root.high))\n    if root.low <= point:\n        found += stab(root.right, point)\n    return found",
+      "check": "import random\nrng = random.Random(9)\nroot = None\nspans = []\nfor _ in range(150):\n    a = rng.randrange(500)\n    b = a + rng.randrange(40)\n    spans.append((a, b))\n    root = insert(root, a, b)\nfor p in range(-5, 560, 7):\n    want = sorted(s for s in spans if s[0] <= p <= s[1])\n    assert sorted(stab(root, p)) == want, p"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Linux kernel",
+      "where": "include/linux/interval_tree_generic.h builds interval trees on the augmented red-black tree (rbtree_augmented.h), caching each subtree's last endpoint; mm/interval_tree.c uses it to index the memory mappings of a file."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "binary-search-tree",
+      "role": "The intervals are ordered by low endpoint, as keys of a search tree."
+    },
+    {
+      "id": "red-black-tree",
+      "role": "Balancing keeps the height O(log n); each rotation recomputes the max field of the two rotated nodes."
+    },
+    {
+      "id": "pointer",
+      "role": "Child links between nodes."
+    }
+  ],
+  "operations": [
+    {
+      "name": "insert",
+      "time": "O(log n)",
+      "note": "Balanced tree; update max on the way down and after rotations."
+    },
+    {
+      "name": "delete",
+      "time": "O(log n)",
+      "note": "Balanced tree; recompute max along the path to the root."
+    },
+    {
+      "name": "find any one overlapping interval",
+      "time": "O(log n)"
+    },
+    {
+      "name": "report all k overlapping intervals",
+      "time": "O(min(n, k log n))",
+      "note": "Augmented binary tree; the centered layout reports in O(log n + k)."
+    }
+  ],
+  "space": "O(n): one node per interval plus one endpoint",
+  "advantages": [
+    "Inserts and deletes in O(log n), so the interval set can change between queries.",
+    "One extra number per node over a plain balanced search tree.",
+    "Point (stabbing) and interval overlap queries use the same pruning rule."
+  ],
+  "disadvantages": [
+    "Rotations must maintain the max field, so an off-the-shelf balanced tree cannot be reused without augmentation hooks.",
+    "Reporting k results costs up to O(k log n) in the augmented layout, slower than the O(log n + k) of a centered tree.",
+    "Handles one dimension only; rectangles need an R-tree or a multi-level structure."
+  ],
+  "often_used_with": [
+    {
+      "id": "red-black-tree",
+      "why": "Augmented red-black trees are the usual host because their rotations are few and local, so maintaining max is cheap."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "segment-tree",
+      "difference": "A segment tree aggregates values over fixed array positions; an interval tree stores arbitrary intervals and answers which of them overlap a query."
+    },
+    {
+      "id": "binary-search-tree",
+      "difference": "A plain search tree keyed by low endpoint cannot prune overlap searches; the per-subtree maximum high endpoint is what makes it an interval tree."
+    }
+  ]
+}

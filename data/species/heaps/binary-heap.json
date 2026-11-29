@@ -1,9 +1,13 @@
 {
   "id": "binary-heap",
   "name": "Binary heap",
-  "aliases": ["heap", "min-heap", "max-heap"],
+  "aliases": [
+    "heap",
+    "min-heap",
+    "max-heap"
+  ],
   "family": "heaps",
-  "nature": "concrete-structure",
+  "level": "concrete",
   "definition": "A complete binary tree, stored level by level in an array, in which every parent compares no worse than its two children. The minimum (min-heap) or maximum (max-heap) is therefore always at index 0.",
   "diagnosis": "Two invariants together: the shape is complete (every level full, the last filled from the left), and each parent wins against its children. Siblings are not ordered, so it is not a search tree.",
   "choose_when": "You repeatedly need the smallest or largest item of a changing collection and never need to look up or iterate the others in order.",
@@ -33,20 +37,53 @@
     }
   ],
   "specimens": [
-    { "system": "Python", "where": "The heapq module implements a binary min-heap on a list; queue.PriorityQueue and asyncio's timer scheduling are built on it." },
-    { "system": "Go", "where": "container/heap provides sift-up and sift-down over any type implementing heap.Interface; the runtime used a 4-ary variant for timers." },
-    { "system": "Java", "where": "java.util.PriorityQueue is a binary heap in an Object[] array." }
+    {
+      "system": "Python",
+      "where": "The heapq module implements a binary min-heap on a list; queue.PriorityQueue and asyncio's timer scheduling are built on it."
+    },
+    {
+      "system": "Go",
+      "where": "container/heap provides sift-up and sift-down over any type implementing heap.Interface; the runtime used a 4-ary variant for timers."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.PriorityQueue is a binary heap in an Object[] array."
+    }
   ],
   "primitives": [
-    { "id": "dynamic-array", "role": "Holds the tree level by level; index arithmetic replaces child and parent pointers." },
-    { "term": "comparison", "role": "A total order on elements decides which of parent and child moves up." }
+    {
+      "id": "dynamic-array",
+      "role": "Holds the tree level by level; index arithmetic replaces child and parent pointers."
+    },
+    {
+      "term": "comparison",
+      "role": "A total order on elements decides which of parent and child moves up."
+    }
   ],
   "operations": [
-    { "name": "peek (min or max)", "time": "O(1)" },
-    { "name": "push", "time": "O(log n)", "note": "Sift up along one root path; O(1) on average for random input." },
-    { "name": "pop (extract min or max)", "time": "O(log n)", "note": "Move the last leaf to the root, sift down." },
-    { "name": "build from n items (heapify)", "time": "O(n)", "note": "Sift down from the last parent to the root; cheaper than n pushes." },
-    { "name": "search for a value", "time": "O(n)" }
+    {
+      "name": "peek (min or max)",
+      "time": "O(1)"
+    },
+    {
+      "name": "push",
+      "time": "O(log n)",
+      "note": "Sift up along one root path; O(1) on average for random input."
+    },
+    {
+      "name": "pop (extract min or max)",
+      "time": "O(log n)",
+      "note": "Move the last leaf to the root, sift down."
+    },
+    {
+      "name": "build from n items (heapify)",
+      "time": "O(n)",
+      "note": "Sift down from the last parent to the root; cheaper than n pushes."
+    },
+    {
+      "name": "search for a value",
+      "time": "O(n)"
+    }
   ],
   "space": "O(n), with no per-node overhead",
   "advantages": [
@@ -61,12 +98,27 @@
     "Iterating in sorted order destroys the heap (it is heapsort)."
   ],
   "often_used_with": [
-    { "id": "dijkstra", "why": "The frontier of unvisited vertices is a min-heap keyed by tentative distance." },
-    { "id": "heapsort", "why": "Heapsort is build-heap followed by n pops, done inside the input array." },
-    { "id": "a-star", "why": "The open set is a min-heap keyed by cost so far plus heuristic." }
+    {
+      "id": "dijkstra",
+      "why": "The frontier of unvisited vertices is a min-heap keyed by tentative distance."
+    },
+    {
+      "id": "heapsort",
+      "why": "Heapsort is build-heap followed by n pops, done inside the input array."
+    },
+    {
+      "id": "a-star",
+      "why": "The open set is a min-heap keyed by cost so far plus heuristic."
+    }
   ],
   "confused_with": [
-    { "id": "priority-queue", "difference": "Priority queue is the contract (insert, take the best). A binary heap is one layout that fulfils it; a sorted list or a Fibonacci heap fulfil it too." },
-    { "id": "binary-search-tree", "difference": "A search tree orders left against right, so it supports lookup and sorted traversal. A heap orders only parent against child, so it supports neither." }
+    {
+      "id": "priority-queue",
+      "difference": "Priority queue is the contract (insert, take the best). A binary heap is one layout that fulfils it; a sorted list or a Fibonacci heap fulfil it too."
+    },
+    {
+      "id": "binary-search-tree",
+      "difference": "A search tree orders left against right, so it supports lookup and sorted traversal. A heap orders only parent against child, so it supports neither."
+    }
   ]
 }

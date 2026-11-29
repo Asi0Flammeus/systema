@@ -1,0 +1,103 @@
+{
+  "id": "reservoir-sampling",
+  "name": "Reservoir sampling",
+  "aliases": [
+    "Algorithm R",
+    "Vitter's Algorithm R"
+  ],
+  "family": "randomized-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "randomized"
+  ],
+  "definition": "Selects k items uniformly at random from a stream of unknown length in a single pass with O(k) memory: it keeps the first k items, then replaces a random slot with the i-th item (counting from 1) with probability k/i. After any prefix of n items, each has been kept with probability exactly k/n.",
+  "diagnosis": "It never needs the stream length: the invariant 'every item seen so far is in the reservoir with probability k/n' holds after every item, so the stream can end at any moment.",
+  "choose_when": "You must sample from data you see once and cannot store or count in advance: log lines, network packets, a database cursor, metric values.",
+  "analogies": [
+    {
+      "title": "A raffle with a fixed number of prize seats",
+      "text": "Ten seats on stage. The first ten arrivals sit down; each later arrival rolls a die whose odds shrink as more people come, and on a win takes a random seat. When the doors close, every guest had the same chance of being seated.",
+      "breaks": "Real guests know if they were bumped; here the replaced item is simply forgotten."
+    },
+    {
+      "title": "Keeping the best photos while travelling",
+      "text": "Your camera holds 100 photos; for each new shot you keep it with a chance of 100 over the number taken so far, overwriting a random stored one.",
+      "breaks": "A traveller keeps the nicest shots; the algorithm is blind to content, only position in the stream matters."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// mulberry32: a small seeded generator, so runs are reproducible\nfunction mulberry32(seed: number): () => number {\n  return () => {\n    seed = (seed + 0x6d2b79f5) | 0;\n    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);\n    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n  };\n}\n\n\nfunction reservoir<T>(\n  stream: Iterable<T>,\n  k: number,\n  random: () => number,\n): T[] {\n  const sample: T[] = [];\n  let seen = 0;\n  for (const item of stream) {\n    seen++;\n    if (sample.length < k) {\n      sample.push(item);\n    } else {\n      const j = Math.floor(random() * seen); // 0 <= j < seen\n      if (j < k) sample[j] = item; // happens with probability k/seen\n    }\n  }\n  return sample;\n}\n\nfunction* lines(): Generator<string> {\n  for (let i = 0; i < 1000; i++) yield 'line ' + i;\n}\nconst picked = reservoir(lines(), 5, mulberry32(9));",
+      "check": "if (picked.length !== 5 || new Set(picked).size !== 5) throw new Error('size');\nconst rnd = mulberry32(2);\nconst hits = new Array<number>(10).fill(0);\nconst trials = 30000;\nfor (let t = 0; t < trials; t++) {\n  for (const x of reservoir(Array.from({ length: 10 }, (_, i) => i), 3, rnd)) hits[x]++;\n}\nfor (const h of hits) {\n  if (Math.abs(h - trials * 0.3) > 400) throw new Error('biased ' + hits);\n}\nif (reservoir([1, 2], 5, rnd).join() !== '1,2') throw new Error('short stream');"
+    },
+    {
+      "language": "python",
+      "code": "import random\nfrom typing import Iterable, TypeVar\n\nT = TypeVar(\"T\")\n\n\ndef reservoir(stream: Iterable[T], k: int, rng: random.Random) -> list[T]:\n    sample: list[T] = []\n    for seen, item in enumerate(stream, 1):\n        if len(sample) < k:\n            sample.append(item)\n        else:\n            j = rng.randrange(seen)  # keep item with probability k/seen\n            if j < k:\n                sample[j] = item\n    return sample\n\n\npicked = reservoir((f\"line {i}\" for i in range(1000)), 5, random.Random(9))",
+      "check": "assert len(set(picked)) == 5\nrng = random.Random(2)\nhits = [0] * 10\nfor _ in range(30000):\n    for x in reservoir(range(10), 3, rng):\n        hits[x] += 1\nassert all(abs(h - 9000) < 400 for h in hits), hits\nassert reservoir([1, 2], 5, rng) == [1, 2]",
+      "note": "random.sample needs a sequence or set of known size; it is not a streaming sampler."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Dropwizard Metrics",
+      "where": "com.codahale.metrics.UniformReservoir keeps a fixed-size uniform sample of a stream of measurements using Vitter's Algorithm R, for histogram percentiles."
+    },
+    {
+      "system": "Apache Spark",
+      "where": "SamplingUtils.reservoirSampleAndCount draws a reservoir sample from each partition; RangePartitioner uses it to choose the range boundaries for sortByKey."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The reservoir: k slots overwritten in place."
+    },
+    {
+      "term": "uniform random integer",
+      "role": "A draw from 0..seen-1 decides whether and where the new item lands."
+    }
+  ],
+  "operations": [
+    {
+      "name": "process one stream item",
+      "time": "O(1)"
+    },
+    {
+      "name": "sample k of n items",
+      "time": "O(n)",
+      "note": "One random draw per item after the first k; Vitter's Algorithm Z skips ahead and needs O(k(1 + log(n/k))) draws."
+    }
+  ],
+  "space": "O(k), independent of the stream length",
+  "advantages": [
+    "One pass, O(k) memory, no need to know or store the stream length.",
+    "The sample is valid at every point: stopping the stream early still leaves a uniform sample of what was seen.",
+    "Samples from several partitions can be merged into a uniform sample of the union if each carries its item count."
+  ],
+  "disadvantages": [
+    "Algorithm R draws one random number per item, which dominates on fast streams; skip-based variants (Algorithm Z, L) are more complex.",
+    "Uniform over items only: weighting by size or recency needs a different scheme (weighted reservoir, decaying reservoirs).",
+    "The output order is not random; shuffle it if order matters."
+  ],
+  "often_used_with": [
+    {
+      "id": "fisher-yates-shuffle",
+      "why": "Shuffling the final reservoir gives a random order as well as a random subset."
+    },
+    {
+      "id": "generator",
+      "why": "The stream is usually a lazy generator or cursor read once."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "fisher-yates-shuffle",
+      "difference": "Fisher-Yates needs the whole collection in memory and permutes it; reservoir sampling keeps only k items and never knows n in advance."
+    },
+    {
+      "id": "count-min-sketch",
+      "difference": "A count-min sketch summarises frequencies of all items with bounded error; a reservoir keeps actual items, chosen uniformly."
+    }
+  ]
+}

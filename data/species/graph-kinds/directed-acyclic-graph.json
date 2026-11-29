@@ -1,0 +1,125 @@
+{
+  "id": "directed-acyclic-graph",
+  "name": "Directed acyclic graph",
+  "aliases": [
+    "DAG"
+  ],
+  "family": "graph-kinds",
+  "level": "abstract",
+  "definition": "A directed graph with no directed cycle: no path of one or more edges leads from a vertex back to itself. Equivalently, its vertices admit a topological order in which every edge points forward.",
+  "diagnosis": "Directed edges and no directed cycle. A vertex may have several parents (unlike a tree), and the underlying undirected shape may contain cycles (a diamond a->b, a->c, b->d, c->d is a DAG). The existence of a topological order is the test.",
+  "choose_when": "The relation means 'must come before' or 'is derived from', may branch and merge but must never loop: build steps, task schedules, spreadsheet formulas, package dependencies, version histories.",
+  "analogies": [
+    {
+      "title": "Recipe steps",
+      "text": "Boiling water must precede cooking pasta, and both the sauce and the pasta must be ready before plating. Several steps can feed one, one step can feed several, and no step can depend on its own result.",
+      "breaks": "A cook can improvise the order; a topological order is any order that respects every arrow, and there are usually many."
+    },
+    {
+      "title": "Family ancestry",
+      "text": "Each person points to their parents. A person can have ancestors who appear on several branches (cousins marrying), but nobody is their own ancestor.",
+      "breaks": "Every person has exactly two biological parents; a DAG vertex may have any number of parents, including none."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class Dag<V> {\n  private out = new Map<V, Set<V>>();\n\n  private node(v: V): Set<V> {\n    if (!this.out.has(v)) this.out.set(v, new Set());\n    return this.out.get(v)!;\n  }\n\n  private reaches(from: V, to: V): boolean {\n    const stack = [from];\n    const seen = new Set<V>();\n    while (stack.length) {\n      const v = stack.pop()!;\n      if (v === to) return true;\n      if (seen.has(v)) continue;\n      seen.add(v);\n      stack.push(...(this.out.get(v) ?? []));\n    }\n    return false;\n  }\n\n  // Keeps the invariant: an edge that would close a cycle is refused.\n  addEdge(u: V, v: V): void {\n    if (this.reaches(v, u)) throw new Error(\"edge would create a cycle\");\n    this.node(u).add(v);\n    this.node(v);\n  }\n\n  // Kahn's algorithm: repeatedly emit a vertex with no incoming edge.\n  topologicalOrder(): V[] {\n    const indegree = new Map<V, number>();\n    for (const v of this.out.keys()) indegree.set(v, 0);\n    for (const ws of this.out.values()) {\n      for (const w of ws) indegree.set(w, indegree.get(w)! + 1);\n    }\n    const ready = [...indegree].filter(([, d]) => d === 0).map(([v]) => v);\n    const order: V[] = [];\n    while (ready.length) {\n      const v = ready.pop()!;\n      order.push(v);\n      for (const w of this.out.get(v)!) {\n        indegree.set(w, indegree.get(w)! - 1);\n        if (indegree.get(w) === 0) ready.push(w);\n      }\n    }\n    return order;\n  }\n}",
+      "check": "const d = new Dag<string>();\nfor (const [u, v] of [['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'd'], ['d', 'e']]) d.addEdge(u, v);\nlet refused = false;\ntry { d.addEdge('e', 'a'); } catch { refused = true; }\nif (!refused) throw new Error('cycle accepted');\nconst order = d.topologicalOrder();\nconst at = new Map(order.map((v, i) => [v, i]));\nif (order.length !== 5) throw new Error('order length');\nfor (const [u, v] of [['a', 'b'], ['a', 'c'], ['b', 'd'], ['c', 'd'], ['d', 'e']]) {\n  if (at.get(u)! >= at.get(v)!) throw new Error('edge points backwards: ' + u + v);\n}"
+    },
+    {
+      "language": "python",
+      "code": "from graphlib import CycleError, TopologicalSorter\n\n# The standard library ships the DAG check and the topological order.\n# Each key maps to the set of vertices it depends on.\nbuild = {\n    \"app\": {\"lib\", \"assets\"},\n    \"lib\": {\"codegen\"},\n    \"assets\": {\"codegen\"},\n    \"codegen\": set(),\n}\norder = list(TopologicalSorter(build).static_order())\n\n\ndef is_acyclic(graph: dict[str, set[str]]) -> bool:\n    \"\"\"What the check does: a DFS that meets a vertex on its own path.\"\"\"\n    state: dict[str, int] = {}  # 1 = on the current path, 2 = done\n\n    def visit(v: str) -> bool:\n        if state.get(v) == 1:\n            return False\n        if state.get(v) == 2:\n            return True\n        state[v] = 1\n        ok = all(visit(w) for w in graph.get(v, ()))\n        state[v] = 2\n        return ok\n\n    return all(visit(v) for v in graph)",
+      "check": "pos = {v: i for i, v in enumerate(order)}\nassert all(pos[dep] < pos[v] for v, deps in build.items() for dep in deps)\nassert is_acyclic(build)\nlooped = dict(build, codegen={\"app\"})\nassert not is_acyclic(looped)\ntry:\n    list(TopologicalSorter(looped).static_order())\n    raise AssertionError(\"cycle not detected\")\nexcept CycleError:\n    pass"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Git",
+      "where": "The commit graph: each commit names its parent commits by hash, a merge commit has two or more, and no commit can be its own ancestor."
+    },
+    {
+      "system": "Apache Airflow",
+      "where": "A workflow is declared as a DAG of tasks; the scheduler runs a task once all its upstream tasks have succeeded, and cyclic definitions are rejected."
+    },
+    {
+      "system": "Apache Spark",
+      "where": "The DAGScheduler splits the lineage DAG of RDD transformations into stages at shuffle boundaries."
+    },
+    {
+      "system": "Python",
+      "where": "graphlib.TopologicalSorter (since 3.9) orders a dependency DAG and raises CycleError when the graph has a cycle."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "graph",
+      "role": "A DAG is a directed graph that satisfies one extra constraint, no directed cycle."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "adjacency-list",
+      "role": "The layout behind the minimal implementation: out-neighbour sets per vertex."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add edge with cycle check",
+      "time": "O(V + E)",
+      "note": "A reachability search from v to u before inserting u->v."
+    },
+    {
+      "name": "topological sort",
+      "time": "O(V + E)"
+    },
+    {
+      "name": "longest or shortest path from one source",
+      "time": "O(V + E)",
+      "note": "Relax edges in topological order; longest path is NP-hard on general graphs."
+    },
+    {
+      "name": "reachability between two vertices",
+      "time": "O(V + E)"
+    }
+  ],
+  "space": "O(V + E) with adjacency lists",
+  "advantages": [
+    "Admits a topological order, so dependencies can be processed in one linear pass.",
+    "Longest path, shortest path with negative weights and path counting are O(V + E), where general graphs need Bellman-Ford or are NP-hard.",
+    "Shared sub-results are represented once: a vertex with several parents is not duplicated as it would be in a tree."
+  ],
+  "disadvantages": [
+    "Keeping the invariant on every insert costs a reachability search, O(V + E) per edge unless an incremental algorithm is used.",
+    "Many topological orders usually exist, so output order is not unique unless ties are broken explicitly.",
+    "A dependency that genuinely loops cannot be expressed; it must be broken or the cycle collapsed into one vertex."
+  ],
+  "often_used_with": [
+    {
+      "id": "topological-sort",
+      "why": "Producing an order that respects every edge is the main operation on a DAG."
+    },
+    {
+      "id": "dynamic-programming",
+      "why": "Subproblems and their dependencies form a DAG, and DP evaluates them in a topological order."
+    },
+    {
+      "id": "depth-first-search",
+      "why": "DFS with on-path marks detects the back edge that would make the graph cyclic."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "graph",
+      "difference": "A general directed graph may contain directed cycles; a DAG forbids them and therefore always has a topological order."
+    },
+    {
+      "id": "topological-sort",
+      "difference": "A DAG is the structure; a topological sort is one linear order of its vertices, and a DAG usually has many."
+    },
+    {
+      "id": "merkle-tree",
+      "difference": "A Merkle tree is a tree of hashes with data only at the leaves; content-addressed stores such as Git are DAGs in which a node can have several parents."
+    }
+  ]
+}

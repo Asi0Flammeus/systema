@@ -1,8 +1,11 @@
 {
   "id": "list",
   "name": "List",
-  "aliases": ["sequence", "ordered collection"],
-  "family": "access-disciplines",
+  "aliases": [
+    "sequence",
+    "ordered collection"
+  ],
+  "family": "sequence-contracts",
   "level": "abstract",
   "definition": "An abstract ordered collection in which every element has a position (0, 1, 2, ...), duplicates are allowed, and you may read, insert or remove at any position. The contract fixes that order is kept and positions shift on insert and remove; it says nothing about how the elements are stored.",
   "diagnosis": "Position is the address and any position is open. Restricting access to one end gives a stack, to opposite ends a queue; dropping order and duplicates gives a set.",
@@ -33,17 +36,55 @@
     }
   ],
   "specimens": [
-    { "system": "Java", "where": "java.util.List is the interface; ArrayList (dynamic array) and LinkedList (doubly linked list) are two layouts behind it." },
-    { "system": "Python", "where": "collections.abc.MutableSequence is the contract; the built-in list, collections.deque and array.array all satisfy it." },
-    { "system": "C++", "where": "The sequence container requirements of the standard library, met by std::vector, std::deque and std::list." }
+    {
+      "system": "Java",
+      "where": "java.util.List is the interface; ArrayList (dynamic array) and LinkedList (doubly linked list) are two layouts behind it."
+    },
+    {
+      "system": "Python",
+      "where": "collections.abc.MutableSequence is the contract; the built-in list, collections.deque and array.array all satisfy it."
+    },
+    {
+      "system": "C++",
+      "where": "The sequence container requirements of the standard library, met by std::vector, std::deque and std::list."
+    }
   ],
   "primitives": [
-    { "id": "unsigned-integer", "role": "A position is a count from 0, so an index is an unsigned integer." }
+    {
+      "id": "unsigned-integer",
+      "role": "A position is a count from 0, so an index is an unsigned integer."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "dynamic-array",
+      "role": "The default layout: O(1) access by index, amortized O(1) append, O(n) insert in the middle."
+    },
+    {
+      "id": "singly-linked-list",
+      "role": "O(1) insert after a node already held, O(n) access by index."
+    },
+    {
+      "id": "doubly-linked-list",
+      "role": "As the singly linked layout, plus O(1) removal of a held node and traversal in both directions."
+    }
   ],
   "operations": [
-    { "name": "get or set at index", "time": "O(1) or O(n)", "note": "O(1) on an array layout, O(n) on a linked layout." },
-    { "name": "insert or remove at index", "time": "O(n)", "note": "Array: shifts the tail. Linked: walks to the position, then O(1)." },
-    { "name": "append at the end", "time": "O(1)", "note": "Amortized on a dynamic array; O(1) on a linked list that keeps a tail reference." }
+    {
+      "name": "get or set at index",
+      "time": "O(1) or O(n)",
+      "note": "O(1) on an array layout, O(n) on a linked layout."
+    },
+    {
+      "name": "insert or remove at index",
+      "time": "O(n)",
+      "note": "Array: shifts the tail. Linked: walks to the position, then O(1)."
+    },
+    {
+      "name": "append at the end",
+      "time": "O(1)",
+      "note": "Amortized on a dynamic array; O(1) on a linked list that keeps a tail reference."
+    }
   ],
   "advantages": [
     "Keeps the order you gave it, and allows duplicates, so it can represent any finite sequence as is.",
@@ -55,12 +96,27 @@
     "Positions are unstable: an insert or remove renumbers everything after it, so a stored index can silently point at another element."
   ],
   "often_used_with": [
-    { "id": "dynamic-array", "why": "The default layout behind a list in most languages (Python list, Java ArrayList, JavaScript Array)." },
-    { "id": "iterator", "why": "Walking a list through an iterator costs O(n) in total on every layout, where a loop over get(i) costs O(n^2) on a linked one." }
+    {
+      "id": "dynamic-array",
+      "why": "The default layout behind a list in most languages (Python list, Java ArrayList, JavaScript Array)."
+    },
+    {
+      "id": "iterator",
+      "why": "Walking a list through an iterator costs O(n) in total on every layout, where a loop over get(i) costs O(n^2) on a linked one."
+    }
   ],
   "confused_with": [
-    { "id": "array", "difference": "An array is a layout: a fixed-length contiguous block. A list is a contract; an array is one way to store it, and 'list' in Python or 'Array' in JavaScript are in fact dynamic arrays behind a list contract." },
-    { "id": "singly-linked-list", "difference": "A linked list is a layout that fulfils the list contract. 'List' alone names the contract, not the chain of nodes." },
-    { "id": "set", "difference": "A set has no positions and no duplicates; it answers 'is x in here', a list answers 'what is at position i'." }
+    {
+      "id": "array",
+      "difference": "An array is a layout: a fixed-length contiguous block. A list is a contract; an array is one way to store it, and 'list' in Python or 'Array' in JavaScript are in fact dynamic arrays behind a list contract."
+    },
+    {
+      "id": "singly-linked-list",
+      "difference": "A linked list is a layout that fulfils the list contract. 'List' alone names the contract, not the chain of nodes."
+    },
+    {
+      "id": "set",
+      "difference": "A set has no positions and no duplicates; it answers 'is x in here', a list answers 'what is at position i'."
+    }
   ]
 }

@@ -1,0 +1,120 @@
+{
+  "id": "quicksort",
+  "name": "Quicksort",
+  "aliases": [
+    "partition-exchange sort",
+    "Hoare's quicksort"
+  ],
+  "family": "sorting",
+  "level": "algorithm",
+  "tags": [
+    "sorting"
+  ],
+  "definition": "A divide-and-conquer comparison sort that picks a pivot, partitions the array in place so that elements less than the pivot come before elements greater than it, and recursively sorts the two parts. It is not stable.",
+  "diagnosis": "The work is done in the partition step, which puts the pivot side in order relative to the rest before recursion; combining the sorted parts costs nothing. Its cost depends on pivot quality: O(n log n) expected, O(n^2) when pivots are extreme.",
+  "choose_when": "You sort a large in-memory array of plain values, do not need stability, and want the fastest average case with O(log n) extra memory.",
+  "analogies": [
+    {
+      "title": "Splitting a pile of exams by a grade",
+      "text": "Take one exam, read its grade, and toss every other exam to the left if lower and to the right if higher. Then do the same with each smaller pile until every pile has one sheet.",
+      "breaks": "A person picks a sensible middle grade; a bad pivot choice (the lowest grade) leaves one pile empty and the other almost unchanged."
+    },
+    {
+      "title": "Two people sorting from both ends of a shelf",
+      "text": "One walks from the left until finding a book that belongs right of the marker, the other walks from the right looking for one that belongs left, and they swap the two. They stop when they meet. That is Hoare's partition.",
+      "breaks": "The marker book itself need not end up at the meeting point in Hoare's scheme, unlike the Lomuto scheme."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function quicksort(a: number[], lo = 0, hi = a.length - 1): number[] {\n  while (lo < hi) {\n    const p = partition(a, lo, hi);\n    // recurse on the smaller side, loop on the larger: O(log n) stack\n    if (p - lo < hi - p) {\n      quicksort(a, lo, p);\n      lo = p + 1;\n    } else {\n      quicksort(a, p + 1, hi);\n      hi = p;\n    }\n  }\n  return a;\n}\n\n// Hoare partition: afterwards a[lo..p] <= pivot <= a[p+1..hi].\nfunction partition(a: number[], lo: number, hi: number): number {\n  const pivot = a[(lo + hi) >> 1];\n  let i = lo - 1;\n  let j = hi + 1;\n  for (;;) {\n    do i++; while (a[i] < pivot);\n    do j--; while (a[j] > pivot);\n    if (i >= j) return j;\n    [a[i], a[j]] = [a[j], a[i]];\n  }\n}\n\nconst out = quicksort([3, 7, 8, 5, 2, 1, 9, 5, 4]);\n// [1, 2, 3, 4, 5, 5, 7, 8, 9]",
+      "check": "const rng = ((s: number) => () => {\n  s = (s + 0x6d2b79f5) | 0;\n  let t = Math.imul(s ^ (s >>> 15), 1 | s);\n  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n})(7);\nconst rand = (n: number) => Array.from({ length: n }, () => Math.floor(rng() * 50));\n\n  if (out.join() !== '1,2,3,4,5,5,7,8,9') throw new Error('order');\n  for (let n = 0; n < 80; n++) {\n    const a = rand(n);\n    const want = [...a].sort((x, y) => x - y).join();\n    if (quicksort(a).join() !== want) throw new Error('random ' + n);\n  }\n  const desc = Array.from({ length: 500 }, (_, i) => 500 - i);\n  if (quicksort(desc)[0] !== 1) throw new Error('descending');",
+      "note": "Middle-element pivot; production versions take a median of three or more and fall back to heapsort when recursion gets too deep (introsort)."
+    },
+    {
+      "language": "python",
+      "code": "def quicksort(a: list, lo: int = 0, hi: int | None = None) -> list:\n    if hi is None:\n        hi = len(a) - 1\n    while lo < hi:\n        p = partition(a, lo, hi)\n        if p - lo < hi - p:\n            quicksort(a, lo, p)\n            lo = p + 1\n        else:\n            quicksort(a, p + 1, hi)\n            hi = p\n    return a\n\n\ndef partition(a: list, lo: int, hi: int) -> int:\n    pivot = a[(lo + hi) // 2]\n    i, j = lo - 1, hi + 1\n    while True:\n        i += 1\n        while a[i] < pivot:\n            i += 1\n        j -= 1\n        while a[j] > pivot:\n            j -= 1\n        if i >= j:\n            return j\n        a[i], a[j] = a[j], a[i]",
+      "check": "import random as _r\n_g = _r.Random(7)\ndef _rand(n): return [_g.randrange(50) for _ in range(n)]\nfor n in range(80):\n    a = _rand(n)\n    assert quicksort(a[:]) == sorted(a)\nassert quicksort(list(range(300, 0, -1))) == list(range(1, 301))"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.util.Arrays.sort for primitive arrays (int[], double[] and so on) uses DualPivotQuicksort, a two-pivot quicksort, since Java 7."
+    },
+    {
+      "system": "GCC libstdc++",
+      "where": "std::sort is introsort: quicksort with median-of-three pivots, switching to heapsort past a depth of 2 log2 n and to insertion sort on small ranges."
+    },
+    {
+      "system": "Go",
+      "where": "sort.Sort and slices.Sort implement pdqsort (pattern-defeating quicksort) since Go 1.19."
+    },
+    {
+      "system": "Rust",
+      "where": "slice::sort_unstable is a quicksort variant (pdqsort, replaced by ipnsort in Rust 1.81)."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Partitioning swaps elements in place inside one contiguous block."
+    },
+    {
+      "id": "divide-and-conquer",
+      "role": "Partition around a pivot, then sort each side independently."
+    },
+    {
+      "term": "comparison",
+      "role": "Each element is compared with the pivot to decide its side."
+    }
+  ],
+  "operations": [
+    {
+      "name": "sort n elements",
+      "time": "O(n log n)",
+      "note": "Expected and best case; O(n^2) worst case when every pivot is near the minimum or maximum."
+    },
+    {
+      "name": "partition a range of length n",
+      "time": "O(n)",
+      "space": "O(1)"
+    }
+  ],
+  "space": "O(log n) stack when recursing on the smaller side first",
+  "advantages": [
+    "In place: only O(log n) stack beyond the array.",
+    "Inner loop is a comparison against one pivot held in a register and sequential scans, so it is usually the fastest comparison sort on random arrays.",
+    "The same partition step gives quickselect, finding the k-th smallest in expected O(n)."
+  ],
+  "disadvantages": [
+    "O(n^2) worst case: a fixed pivot rule can be attacked with crafted input unless the pivot is randomised or depth-limited (introsort).",
+    "Not stable: partition swaps move equal elements past each other.",
+    "Many equal keys degrade the Lomuto scheme to O(n^2); Hoare or three-way partition is needed."
+  ],
+  "often_used_with": [
+    {
+      "id": "heapsort",
+      "why": "Introsort switches to heapsort when recursion depth exceeds about 2 log2 n, capping the worst case at O(n log n)."
+    },
+    {
+      "id": "insertion-sort",
+      "why": "Partitions below about 16 elements are left to insertion sort."
+    },
+    {
+      "id": "quickselect",
+      "why": "Quickselect is quicksort that recurses into only the side containing rank k."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "merge-sort",
+      "difference": "Quicksort orders while splitting and needs no extra array; merge sort orders while combining and needs O(n) extra space but guarantees O(n log n)."
+    },
+    {
+      "id": "quickselect",
+      "difference": "Quicksort recurses into both sides to order everything; quickselect recurses into one side to find a single rank."
+    }
+  ]
+}

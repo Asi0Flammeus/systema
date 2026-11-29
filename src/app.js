@@ -225,7 +225,7 @@
     html += `<p class="lineage"><a href="#/${kingdom.id}">${escapeHtml(kingdom.name)}</a><span class="sep">/</span><span>${escapeHtml(cls.name)}</span><span class="sep">/</span><span>${escapeHtml(family.name)}</span></p>`;
     html += `<header class="card-head"><div class="names"><h1>${escapeHtml(entry.name)}</h1>`;
     if (entry.aliases.length) html += `<p class="aliases">Also called ${entry.aliases.map(escapeHtml).join(", ")}</p>`;
-    html += `</div><div class="badges"><span class="nature">${escapeHtml(level.name)} level</span>`;
+    html += `</div><div class="badges"><span class="level-badge">${escapeHtml(level.name)} level</span>`;
     for (const tag of entry.tags ?? []) html += `<button type="button" class="tag" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`;
     html += `<button type="button" class="known-toggle" data-known="${entry.id}" aria-pressed="${isKnown}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">${TICK_PATH}</svg><span>${isKnown ? "Known" : "Mark as known"}</span></button></div></header>`;
 

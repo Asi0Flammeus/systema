@@ -1,0 +1,135 @@
+{
+  "id": "string",
+  "name": "String",
+  "aliases": [
+    "character string",
+    "text string"
+  ],
+  "family": "sequence-contracts",
+  "level": "abstract",
+  "definition": "An abstract finite sequence of characters with length, indexing, concatenation, substring and comparison. The contract leaves two things open: what one element is (a code unit of an encoding in most languages, a code point in Python) and how the sequence is stored, which is almost always one contiguous array of code units and, for large edited texts, a rope.",
+  "diagnosis": "A list specialised to text: its elements are units of a character encoding, not arbitrary values, so length and indexing count units, one visible character may span several elements, and equality, ordering and hashing are defined on the encoded units.",
+  "choose_when": "You hold text. With the usual contiguous, immutable layout it suits text that is read, compared, hashed or searched far more often than it is edited, and small enough to copy on change.",
+  "analogies": [
+    {
+      "title": "Printed line of movable type",
+      "text": "Each metal sort is one code unit set in a fixed-width slot in the composing stick. An accented letter may be two sorts: a base letter and a separate accent piece.",
+      "breaks": "Type can be rearranged in the stick; an immutable string must be rebuilt to change one character."
+    },
+    {
+      "title": "Morse transmission",
+      "text": "Letters are sent as runs of dots and dashes; the receiver counts signals, and a letter can take one to four of them, just as a UTF-8 character takes one to four bytes.",
+      "breaks": "Morse separates letters by pauses; UTF-8 marks the start of each character in the bit pattern of its first byte."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// JS strings are immutable sequences of UTF-16 code units.\nconst word = \"na\\u00efve \\u{1F642}\";\nconst units = word.length;            // 8: the emoji is 2 units\nconst points = [...word].length;      // 7: iteration is by code point\nconst bytes = new TextEncoder().encode(word).length; // 11 in UTF-8\n\n// What the iterator does: join surrogate pairs into code points.\nfunction codePoints(s: string): number[] {\n  const out: number[] = [];\n  for (let i = 0; i < s.length; i++) {\n    const hi = s.charCodeAt(i);\n    const lo = s.charCodeAt(i + 1);\n    if (hi >= 0xd800 && hi < 0xdc00 && lo >= 0xdc00 && lo < 0xe000) {\n      out.push(((hi - 0xd800) << 10) + (lo - 0xdc00) + 0x10000);\n      i++;\n    } else {\n      out.push(hi);\n    }\n  }\n  return out;\n}\n\n// Strings cannot be edited in place: collect parts, join once.\nfunction repeatJoin(part: string, n: number): string {\n  const parts: string[] = [];\n  for (let i = 0; i < n; i++) parts.push(part);\n  return parts.join(\"\");\n}",
+      "check": "if (units !== 8 || points !== 7 || bytes !== 11) {\n  throw new Error(`lengths ${units} ${points} ${bytes}`);\n}\nconst expected = [...word].map((c) => c.codePointAt(0)!);\nif (codePoints(word).join() !== expected.join()) {\n  throw new Error('surrogate decoding');\n}\nif (codePoints(word)[6] !== 0x1f642) throw new Error('emoji');\nif (repeatJoin('ab', 3) !== 'ababab') throw new Error('join');"
+    },
+    {
+      "language": "python",
+      "code": "word = \"na\\u00efve \\U0001F642\"\n# str indexes by code point; CPython stores 1, 2 or 4 bytes each,\n# chosen by the widest character in the string (PEP 393).\npoints = len(word)                              # 7\nutf8 = word.encode(\"utf-8\")                     # 11 bytes\nutf16_units = len(word.encode(\"utf-16-le\")) // 2  # 8\n\n\ndef utf8_length(s: str) -> int:\n    total = 0\n    for ch in s:\n        cp = ord(ch)\n        if cp < 0x80:\n            total += 1\n        elif cp < 0x800:\n            total += 2\n        elif cp < 0x10000:\n            total += 3\n        else:\n            total += 4\n    return total\n\n\n# Immutable: repeated += may copy each time; join allocates once.\nline = \",\".join(str(n) for n in range(5))",
+      "check": "assert points == 7 and utf16_units == 8\nassert len(utf8) == 11 == utf8_length(word)\nassert line == \"0,1,2,3,4\"\ntry:\n    word[0] = \"N\"  # type: ignore[index]\nexcept TypeError:\n    pass\nelse:\n    raise AssertionError(\"str should be immutable\")"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.lang.String is immutable; since JDK 9 (JEP 254, compact strings) it holds a byte[] plus a coder flag, LATIN1 or UTF16."
+    },
+    {
+      "system": "CPython",
+      "where": "str uses the flexible representation of PEP 393: 1, 2 or 4 bytes per code point, chosen per string by its widest character."
+    },
+    {
+      "system": "Rust",
+      "where": "String is a Vec<u8> guaranteed to be valid UTF-8; indexing by integer is not allowed, slicing must fall on character boundaries."
+    },
+    {
+      "system": "C",
+      "where": "A string is a char array terminated by a NUL byte; strlen walks to the terminator, so length costs O(n)."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "code-unit",
+      "role": "Each element is one code unit of the encoding (a UTF-8 byte, a UTF-16 unit)."
+    },
+    {
+      "id": "code-point",
+      "role": "What one or more code units encode; length in code points differs from length in units."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "array",
+      "role": "The usual layout: one contiguous block of code units with a length, immutable in most managed languages."
+    },
+    {
+      "id": "rope",
+      "role": "A tree of short fragments, for large texts edited in the middle: O(log n) insert and delete."
+    }
+  ],
+  "operations": [
+    {
+      "name": "read code unit at index",
+      "time": "O(1)"
+    },
+    {
+      "name": "read code point at index",
+      "time": "O(n)",
+      "note": "O(1) only for fixed-width storage (UTF-32, PEP 393); UTF-8 and UTF-16 must scan."
+    },
+    {
+      "name": "concatenate",
+      "time": "O(n + m)",
+      "note": "Immutable strings copy both operands into a new block."
+    },
+    {
+      "name": "substring",
+      "time": "O(k)",
+      "note": "Copies k units in Java and Python; O(1) in Go, where the substring shares the original bytes."
+    },
+    {
+      "name": "equality or comparison",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(n) code units, plus length and often a cached hash (contiguous layout)",
+  "advantages": [
+    "Immutability makes strings safe to share between threads and usable as hash keys with a cached hash.",
+    "The contiguous layout gives fast scanning and memcmp-speed comparison.",
+    "A fixed encoding makes the bytes directly writable to files and sockets."
+  ],
+  "disadvantages": [
+    "Building text by repeated concatenation copies O(n^2) units in total unless a builder or join is used.",
+    "In UTF-8 or UTF-16, finding the k-th character is O(k), and length in units differs from the count of visible characters.",
+    "Every edit of an immutable string allocates a new one; a large, frequently edited text needs a rope."
+  ],
+  "often_used_with": [
+    {
+      "id": "knuth-morris-pratt",
+      "why": "KMP finds a pattern in a string in O(n + m) by never moving backwards in the text."
+    },
+    {
+      "id": "trie",
+      "why": "A trie stores a set of strings so prefix queries cost O(length)."
+    },
+    {
+      "id": "suffix-array",
+      "why": "A suffix array indexes every suffix of one string for substring search by binary search."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "array",
+      "difference": "String is the contract for text; an array is a layout. Most strings are stored as an array of code units of a declared encoding, usually immutable, where a generic array has no encoding and is writable."
+    },
+    {
+      "id": "rope",
+      "difference": "A rope is one layout that fulfils the string contract: a balanced tree of fragments with O(log n) insert and delete. The word string alone usually means the contiguous layout, one block copied on edit."
+    }
+  ]
+}

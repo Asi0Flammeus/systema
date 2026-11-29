@@ -1,0 +1,123 @@
+{
+  "id": "tagged-union",
+  "name": "Tagged union",
+  "aliases": [
+    "discriminated union",
+    "variant",
+    "sum type",
+    "disjoint union",
+    "choice type"
+  ],
+  "family": "sum-types",
+  "level": "concrete",
+  "definition": "A value that is exactly one of a fixed set of alternatives, each alternative with its own fields, together with a tag that records which alternative it is. Code reads the fields only after checking the tag, and a compiler with exhaustiveness checking rejects a match that does not handle every alternative.",
+  "diagnosis": "A run-time tag plus a payload whose shape depends on the tag: the tag is what makes reading the fields safe and the match checkable. Without a tag (a C union) the program must remember the alternative itself; without payloads it is an enum.",
+  "choose_when": "A value comes in a few known shapes that need different data (a circle has a radius, a rectangle a width and height) and every consumer must handle each shape, with the compiler pointing out the places to update when a shape is added.",
+  "analogies": [
+    {
+      "title": "Parcel with a customs label",
+      "text": "A box may hold books, food or electronics; the label on the outside says which, and the inspector opens it with the procedure for that content. Each kind of content has its own checklist of items.",
+      "breaks": "A label can lie; a tagged union's tag is set by the constructor together with the payload, so they cannot disagree."
+    },
+    {
+      "title": "Multi-tool with one blade open",
+      "text": "Only one tool is out at a time, the handle shows which, and what you can do (cut, screw, open a bottle) depends on that tool.",
+      "breaks": "A multi-tool carries every blade at once; an unboxed tagged union reserves room for the largest alternative only, and holds one."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Shape =\n  | { kind: \"circle\"; radius: number }\n  | { kind: \"rect\"; width: number; height: number }\n  | { kind: \"triangle\"; base: number; height: number };\n\nfunction assertNever(x: never): never {\n  throw new Error(\"unhandled variant: \" + JSON.stringify(x));\n}\n\nfunction area(s: Shape): number {\n  switch (s.kind) {\n    case \"circle\": // here s is narrowed to the circle alternative\n      return Math.PI * s.radius ** 2;\n    case \"rect\":\n      return s.width * s.height;\n    case \"triangle\":\n      return (s.base * s.height) / 2;\n    default:\n      return assertNever(s); // compile error if a kind is unhandled\n  }\n}\n\nfunction radiusOf(s: Shape): number | undefined {\n  if (s.kind === \"circle\") return s.radius; // narrowed: allowed\n  // @ts-expect-error: radius exists only on the circle alternative\n  return s.radius;\n}\n\nconst shapes: Shape[] = [\n  { kind: \"circle\", radius: 1 },\n  { kind: \"rect\", width: 2, height: 3 },\n  { kind: \"triangle\", base: 4, height: 5 },\n];",
+      "check": "const areas = shapes.map(area);\nif (Math.abs(areas[0] - Math.PI) > 1e-12) throw new Error(\"circle\");\nif (areas[1] !== 6 || areas[2] !== 10) throw new Error(\"rect or triangle\");\nif (radiusOf(shapes[0]) !== 1) throw new Error(\"radiusOf circle\");\nif (radiusOf(shapes[1]) !== undefined) throw new Error(\"radiusOf rect\");\nlet caught = false;\ntry {\n  area(JSON.parse('{\"kind\": \"hexagon\"}'));\n} catch {\n  caught = true;\n}\nif (!caught) throw new Error(\"unknown kind must reach assertNever\");"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\nfrom math import pi\nfrom typing import NoReturn\n\n\n@dataclass(frozen=True)\nclass Circle:\n    radius: float\n\n\n@dataclass(frozen=True)\nclass Rect:\n    width: float\n    height: float\n\n\n@dataclass(frozen=True)\nclass Triangle:\n    base: float\n    height: float\n\n\nShape = Circle | Rect | Triangle  # the class is the tag\n\n\ndef assert_never(value: NoReturn) -> NoReturn:\n    raise AssertionError(f\"unhandled variant: {value!r}\")\n\n\ndef area(s: Shape) -> float:\n    # mypy and pyright report assert_never if a variant is missing.\n    match s:\n        case Circle(radius=r):\n            return pi * r * r\n        case Rect(width=w, height=h):\n            return w * h\n        case Triangle(base=b, height=h):\n            return b * h / 2\n        case _:\n            assert_never(s)",
+      "check": "assert abs(area(Circle(1)) - pi) < 1e-12\nassert area(Rect(2, 3)) == 6 and area(Triangle(4, 5)) == 10\ntry:\n    area(\"hexagon\")  # type: ignore[arg-type]\n    raise RuntimeError(\"unknown variant accepted\")\nexcept AssertionError:\n    pass",
+      "note": "Python has no closed union at run time: the class of the object plays the tag, and the type checker enforces exhaustiveness."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Rust",
+      "where": "enum with data-carrying variants, matched with match, which must be exhaustive; the layout is a discriminant plus room for the largest variant, with niche optimisation removing the tag when a payload has unused bit patterns."
+    },
+    {
+      "system": "C++",
+      "where": "std::variant (C++17) stores the alternatives in one buffer plus an index(); std::visit dispatches on it."
+    },
+    {
+      "system": "Haskell and OCaml",
+      "where": "Algebraic data types: data Shape = Circle Double | Rect Double Double; GHC warns on non-exhaustive patterns with -Wincomplete-patterns."
+    },
+    {
+      "system": "TypeScript",
+      "where": "Discriminated unions: a union of object types sharing a literal-typed property, narrowed by switch or if on that property."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "enum-tag",
+      "role": "The discriminant: a small integer, or a literal string in TypeScript, saying which alternative is present."
+    },
+    {
+      "id": "record",
+      "role": "Each alternative's payload is a record of that alternative's fields."
+    }
+  ],
+  "operations": [
+    {
+      "name": "construct an alternative",
+      "time": "O(1)"
+    },
+    {
+      "name": "match (dispatch on the tag)",
+      "time": "O(1)",
+      "note": "A compare or a jump table on the tag."
+    },
+    {
+      "name": "read a field after matching",
+      "time": "O(1)"
+    }
+  ],
+  "space": "Unboxed: the tag plus the largest alternative, aligned. Boxed: a pointer to an object sized for its alternative",
+  "advantages": [
+    "Illegal states are unrepresentable: a rect cannot have a radius, because the type has no such combination.",
+    "Exhaustive matching turns 'add a new alternative' into a list of compile errors at exactly the places that must change.",
+    "Dispatch is a tag comparison, with no virtual call and no allocation in unboxed languages."
+  ],
+  "disadvantages": [
+    "The set of alternatives is closed: adding one changes every match, including in other packages, which open class hierarchies avoid.",
+    "Unboxed layouts reserve room for the largest alternative, so one big variant inflates every value; boxing it fixes that at the cost of a pointer.",
+    "In TypeScript the tag is an ordinary property and exhaustiveness relies on a never check that must be written by hand."
+  ],
+  "often_used_with": [
+    {
+      "id": "abstract-syntax-tree",
+      "why": "Each node kind of a syntax tree is one alternative, and every compiler pass is a match over them."
+    },
+    {
+      "id": "finite-state-machine",
+      "why": "States that carry data (Connecting with a retry count, Connected with a socket) are modelled as a tagged union."
+    },
+    {
+      "id": "record",
+      "why": "Alternatives are records; the union is the OR of several records."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "enum",
+      "difference": "An enum's alternatives are bare names; a tagged union's alternatives each carry fields. An enum is a tagged union whose payloads are all empty."
+    },
+    {
+      "id": "visitor",
+      "difference": "Visitor simulates matching over a closed set of classes with double dispatch; a tagged union makes the closed set a type and the match a language construct."
+    },
+    {
+      "id": "record",
+      "difference": "A record holds all its fields (AND); a tagged union holds one alternative's fields (OR)."
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "id": "bellman-ford",
+  "name": "Bellman-Ford algorithm",
+  "aliases": [
+    "Bellman-Ford",
+    "Bellman-Ford-Moore"
+  ],
+  "family": "graph-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "graph"
+  ],
+  "definition": "A single-source shortest-path algorithm that relaxes every edge of the graph, in any order, V - 1 times; after round k each vertex holds a distance no worse than its shortest path of at most k edges. It accepts negative edge weights, and one extra round that still lowers a distance proves a negative cycle reachable from the source.",
+  "diagnosis": "It relaxes all edges each round instead of settling the closest vertex, so no distance is final early; that is what lets it tolerate negative weights and detect negative cycles, at O(V E) cost.",
+  "choose_when": "Edge weights can be negative (costs with rebates, logarithms of exchange rates), a negative cycle must be detected, or each node only learns from its neighbours as in distance-vector routing.",
+  "analogies": [
+    {
+      "title": "Distance-vector routing",
+      "text": "Every round, each router tells its neighbours its current best distance to every destination, and a neighbour adopts any route that is shorter through the speaker. After at most V - 1 rounds the tables stop changing.",
+      "breaks": "Real routers exchange asynchronously and can count to infinity after a link fails; the algorithm runs synchronous rounds on a fixed graph."
+    },
+    {
+      "title": "A loop of currency exchange desks",
+      "text": "Converting money around a loop of desks multiplies it by each rate. A loop whose product exceeds 1 lets you grow money forever, so prices never settle; that loop is the negative cycle the extra round exposes."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Edge = [from: number, to: number, weight: number];\n\nfunction bellmanFord(n: number, edges: Edge[], source: number): number[] {\n  const dist = new Array<number>(n).fill(Infinity);\n  dist[source] = 0;\n  // A shortest path has at most n - 1 edges: n - 1 rounds suffice.\n  for (let round = 1; round < n; round++) {\n    let changed = false;\n    for (const [u, v, w] of edges) {\n      if (dist[u] + w < dist[v]) {\n        dist[v] = dist[u] + w;\n        changed = true;\n      }\n    }\n    if (!changed) break; // converged early\n  }\n  for (const [u, v, w] of edges) {\n    if (dist[u] + w < dist[v]) throw new Error(\"negative cycle\");\n  }\n  return dist;\n}",
+      "check": "const edges: Edge[] = [[0, 1, 4], [0, 2, 5], [2, 1, -3], [1, 3, 2]];\nconst d = bellmanFord(5, edges, 0);\nif (d.slice(0, 4).join() !== \"0,2,5,4\") throw new Error(\"dist \" + d);\nif (d[4] !== Infinity) throw new Error(\"4 is unreachable\");\nlet threw = false;\ntry {\n  bellmanFord(3, [[0, 1, 1], [1, 2, -2], [2, 1, 1]], 0);\n} catch {\n  threw = true;\n}\nif (!threw) throw new Error(\"negative cycle not detected\");"
+    },
+    {
+      "language": "python",
+      "code": "import math\n\nEdge = tuple[int, int, float]\n\n\ndef bellman_ford(n: int, edges: list[Edge],\n                 source: int) -> tuple[list[float], bool]:\n    dist = [math.inf] * n\n    dist[source] = 0.0\n    for _ in range(n - 1):\n        for u, v, w in edges:\n            if dist[u] + w < dist[v]:\n                dist[v] = dist[u] + w\n    negative_cycle = any(dist[u] + w < dist[v] for u, v, w in edges)\n    return dist, negative_cycle\n\n\n# Arbitrage: a loop of rates whose product exceeds 1 becomes a\n# negative cycle once each rate r is turned into the weight -log(r).\nrates = {(0, 1): 0.9, (1, 2): 0.8, (2, 0): 1.5}\nedges = [(u, v, -math.log(r)) for (u, v), r in rates.items()]\n_, arbitrage = bellman_ford(3, edges, 0)",
+      "check": "assert arbitrage is True\nfair = [(u, v, -math.log(r)) for (u, v), r in\n        {(0, 1): 0.9, (1, 2): 0.8, (2, 0): 1.3}.items()]\nassert bellman_ford(3, fair, 0)[1] is False\ndist, neg = bellman_ford(4, [(0, 1, 4), (0, 2, 5), (2, 1, -3),\n                             (1, 3, 2)], 0)\nassert dist == [0, 2, 5, 4] and not neg, dist"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "RIP",
+      "where": "The Routing Information Protocol (RFC 2453) is a distance-vector protocol based on the Bellman-Ford algorithm, with 16 hops standing for infinity to bound counting to infinity."
+    },
+    {
+      "system": "NetworkX",
+      "where": "bellman_ford_path and negative_edge_cycle; johnson() runs Bellman-Ford once to reweight edges before Dijkstra from every vertex."
+    },
+    {
+      "system": "Boost Graph Library",
+      "where": "boost::bellman_ford_shortest_paths returns false when a negative cycle is reachable."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "edge-list",
+      "role": "The rounds only need to iterate over all edges, in any order."
+    },
+    {
+      "term": "term:edge relaxation",
+      "role": "Lower dist[v] to dist[u] + w(u, v) when that is smaller."
+    }
+  ],
+  "operations": [
+    {
+      "name": "single-source distances",
+      "time": "O(V E)",
+      "note": "Stops early when a round changes nothing; the queue-based variant (SPFA) is often faster but has the same worst case."
+    },
+    {
+      "name": "negative-cycle check",
+      "time": "O(E)",
+      "note": "One extra round after the V - 1 rounds."
+    }
+  ],
+  "space": "O(V) for the distances, beyond the edges themselves",
+  "advantages": [
+    "Correct with negative edge weights, where Dijkstra settles vertices too early.",
+    "Detects a negative cycle reachable from the source in the same pass.",
+    "Needs only a list of edges, no adjacency structure and no priority queue.",
+    "Each vertex only uses its neighbours' values, so it runs distributed, as in distance-vector routing."
+  ],
+  "disadvantages": [
+    "O(V E): on a sparse graph with nonnegative weights Dijkstra's O((V + E) log V) is far faster.",
+    "With a reachable negative cycle the affected distances are undefined; it can report the cycle, not repair the answer.",
+    "The distributed form converges slowly after a link failure (count to infinity)."
+  ],
+  "often_used_with": [
+    {
+      "id": "edge-list",
+      "why": "Each round is a single loop over every edge."
+    },
+    {
+      "id": "dynamic-programming",
+      "why": "It is the DP d_k(v) = min over edges (u, v) of d_(k-1)(u) + w(u, v), with the k dimension folded into one array."
+    },
+    {
+      "id": "dijkstra",
+      "why": "Johnson's algorithm runs Bellman-Ford once to make all weights nonnegative, then Dijkstra from each vertex."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "dijkstra",
+      "difference": "Dijkstra finalises one vertex per step and requires nonnegative weights; Bellman-Ford finalises nothing until V - 1 full rounds have passed, which is why it handles negative weights and costs O(V E)."
+    }
+  ]
+}

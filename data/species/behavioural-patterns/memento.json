@@ -1,0 +1,108 @@
+{
+  "id": "memento",
+  "name": "Memento",
+  "aliases": [
+    "snapshot",
+    "token (GoF alias)"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern in which an object (the Originator) exports a snapshot of its own internal state as an opaque Memento, a Caretaker stores mementos without reading them, and the Originator later restores itself from one. GoF intent: without violating encapsulation, capture and externalize an object's internal state so that the object can be restored to this state later.",
+  "diagnosis": "Only the Originator creates and reads a memento; the Caretaker that keeps it treats it as an opaque token, so saved state leaves the object without its fields becoming public.",
+  "choose_when": "You need undo, rollback or checkpoints of an object's state, and computing the inverse of each change is harder than copying the state.",
+  "analogies": [
+    {
+      "title": "Coat check ticket",
+      "text": "The cloakroom (Originator) takes your coat and gives you a ticket (Memento); you (Caretaker) keep the ticket without knowing where the coat hangs, and handing it back restores exactly that coat.",
+      "breaks": "A coat check keeps the thing itself; a memento holds a copy of state, and the original object keeps changing."
+    },
+    {
+      "title": "Save game slot",
+      "text": "The game writes its state to a slot, the menu lists slots without understanding them, and loading one puts the game back exactly there."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Memento: opaque to everyone but the Originator.\nclass EditorMemento {\n  constructor(\n    readonly text: string,\n    readonly cursor: number,\n  ) {\n    Object.freeze(this);\n  }\n}\n\n// Originator: creates mementos and restores from them.\nclass Editor {\n  private text = \"\";\n  private cursor = 0;\n  type(s: string): void {\n    this.text = this.text.slice(0, this.cursor) + s +\n      this.text.slice(this.cursor);\n    this.cursor += s.length;\n  }\n  get content(): string {\n    return this.text;\n  }\n  save(): EditorMemento {\n    return new EditorMemento(this.text, this.cursor);\n  }\n  restore(m: EditorMemento): void {\n    this.text = m.text;\n    this.cursor = m.cursor;\n  }\n}\n\n// Caretaker: stores mementos, never looks inside.\nclass History {\n  private readonly stack: EditorMemento[] = [];\n  constructor(private readonly editor: Editor) {}\n  checkpoint(): void {\n    this.stack.push(this.editor.save());\n  }\n  undo(): void {\n    const m = this.stack.pop();\n    if (m) this.editor.restore(m);\n  }\n}",
+      "check": "const ed = new Editor();\nconst history = new History(ed);\ned.type(\"hello\");\nhistory.checkpoint();\ned.type(\" world\");\nhistory.undo();\nif (ed.content !== \"hello\") throw new Error(\"restore: \" + ed.content);\ned.type(\"!\");\nif (ed.content !== \"hello!\") throw new Error(\"cursor not restored\");",
+      "note": "TypeScript has no friend classes; the readonly frozen memento keeps the snapshot safe, and only Editor uses its fields by convention."
+    },
+    {
+      "language": "python",
+      "code": "import copy\nfrom dataclasses import dataclass, field\n\n\n@dataclass(frozen=True)\nclass Memento:  # opaque snapshot\n    _state: dict[str, object]\n\n\n@dataclass\nclass Canvas:  # Originator\n    shapes: list[str] = field(default_factory=list)\n    zoom: float = 1.0\n\n    def save(self) -> Memento:\n        return Memento(copy.deepcopy(vars(self)))\n\n    def restore(self, m: Memento) -> None:\n        vars(self).update(copy.deepcopy(m._state))\n\n\nclass Caretaker:\n    def __init__(self) -> None:\n        self.snapshots: list[Memento] = []",
+      "check": "canvas, keeper = Canvas(), Caretaker()\ncanvas.shapes.append(\"circle\")\nkeeper.snapshots.append(canvas.save())\ncanvas.shapes.append(\"square\")\ncanvas.zoom = 2.0\ncanvas.restore(keeper.snapshots[-1])\nassert canvas.shapes == [\"circle\"] and canvas.zoom == 1.0\ncanvas.shapes.append(\"x\")\nassert keeper.snapshots[-1]._state[\"shapes\"] == [\"circle\"]",
+      "note": "deepcopy on both save and restore stops later mutations from leaking into a stored snapshot."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java Swing",
+      "where": "javax.swing.undo.StateEdit asks a StateEditable to storeState into a Hashtable before an edit and calls restoreState with it on undo."
+    },
+    {
+      "system": "Python",
+      "where": "pickle calls an object's __getstate__ to capture the state it chooses and __setstate__ to rebuild it, so the object controls what its snapshot contains."
+    },
+    {
+      "system": "SQL databases",
+      "where": "SAVEPOINT name and ROLLBACK TO SAVEPOINT name mark and restore a point inside a transaction; the client holds only the name."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "deep copy",
+      "role": "The snapshot must not share mutable parts with the live object."
+    },
+    {
+      "id": "stack",
+      "role": "The caretaker's history, popped to undo to the previous checkpoint."
+    }
+  ],
+  "operations": [
+    {
+      "name": "save",
+      "time": "O(s)",
+      "note": "s is the size of the captured state."
+    },
+    {
+      "name": "restore",
+      "time": "O(s)"
+    }
+  ],
+  "space": "O(k s) for k stored snapshots of state size s, unless snapshots share structure",
+  "advantages": [
+    "Undo is exact: restoring a snapshot returns every field, including ones the change did not obviously touch.",
+    "Encapsulation holds: the caretaker stores state it cannot read or change.",
+    "Works for operations with no simple inverse (a filter applied to an image, a bulk edit)."
+  ],
+  "disadvantages": [
+    "Memory grows with snapshot size times history length; large states need diffs or persistent structures instead.",
+    "Copying is O(s) per save, which is expensive for frequent checkpoints of a big object.",
+    "Restoring internal state can break references held by other objects, such as children that point to replaced parents."
+  ],
+  "often_used_with": [
+    {
+      "id": "command",
+      "why": "A command stores a memento before executing so its undo can restore the receiver."
+    },
+    {
+      "id": "prototype",
+      "why": "Cloning the originator is one way to produce the snapshot."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "command",
+      "difference": "A memento undoes by restoring stored state; a command undoes by running an inverse operation it knows how to compute."
+    },
+    {
+      "id": "prototype",
+      "difference": "A prototype is copied to make a new, independent object; a memento is copied to restore the same object later."
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "id": "record",
+  "name": "Record",
+  "aliases": [
+    "struct",
+    "structure",
+    "object type",
+    "product type with named fields"
+  ],
+  "family": "product-types",
+  "level": "concrete",
+  "definition": "A value made of a fixed set of named fields, each with its own type, all present at once. The field names are part of the type and known at compile time, so reading a field is a fixed offset or a fixed lookup, and the set of possible values is the product of the fields' sets.",
+  "diagnosis": "A fixed, declared set of field names, each with a type; fields are read by name. Positions instead of names make it a tuple; keys chosen at run time make it a map.",
+  "choose_when": "Several values always travel together and each has a distinct meaning that a name should document and the compiler should check, such as a user's id, name and email.",
+  "analogies": [
+    {
+      "title": "Paper form with labelled boxes",
+      "text": "A registration form has a box for each field (name, date of birth, email). Every copy of the form has the same boxes, a filled form is one record, and you find a value by the label, not by counting boxes.",
+      "breaks": "A clerk will accept a form with a blank box; a record type with a required field rejects a value that lacks it."
+    },
+    {
+      "title": "Nutrition label",
+      "text": "Every packet carries the same named rows (energy, fat, sugar) with values for that product; two products are comparable row by row because the rows are fixed.",
+      "breaks": "Labels add rows by law over time; a record type changes only by redeclaring it and updating every place that builds one."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type User = {\n  readonly id: number;\n  name: string;\n  email?: string; // optional field: string | undefined\n};\n\nconst ada: User = { id: 1, name: \"Ada\" };\n\n// @ts-expect-error: required field name is missing\nconst nameless: User = { id: 2 };\n\n// @ts-expect-error: unknown field rejected in an object literal\nconst typo: User = { id: 3, name: \"Bo\", emial: \"b@x.org\" };\n\n// @ts-expect-error: id is readonly\nada.id = 9;\n\n// Non-destructive update: copy, then replace one field.\nfunction rename(u: User, name: string): User {\n  return { ...u, name };\n}\n\n// Structural typing: any value with these fields is a User.\nconst fromJson = JSON.parse('{\"id\": 4, \"name\": \"Cy\"}') as User;\nconst renamed = rename(fromJson, \"Cyd\");",
+      "check": "if (ada.id !== 9) throw new Error(\"readonly is not enforced at run time\");\nif (renamed.name !== \"Cyd\" || renamed.id !== 4) throw new Error(\"rename\");\nif (fromJson.name !== \"Cy\") throw new Error(\"rename mutated its input\");\nif (nameless.id !== 2 || typo.name !== \"Bo\") throw new Error(\"literals\");",
+      "note": "Types are erased: readonly and required fields are checked by the compiler only, as the assignment to ada.id shows at run time."
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import FrozenInstanceError, dataclass, field, replace\n\n\n@dataclass(frozen=True)\nclass User:\n    id: int\n    name: str\n    email: str | None = None\n    tags: tuple[str, ...] = field(default=())\n\n\nada = User(id=1, name=\"Ada\")\nrenamed = replace(ada, name=\"Ada L.\")  # copy with one field changed\n\ntry:\n    User(id=2)  # type: ignore[call-arg]\n    missing_ok = True\nexcept TypeError:\n    missing_ok = False  # every field without a default is required\n\ntry:\n    ada.name = \"Bo\"  # type: ignore[misc]\n    mutable = True\nexcept FrozenInstanceError:\n    mutable = False",
+      "check": "assert renamed == User(1, \"Ada L.\") and ada.name == \"Ada\"\nassert not missing_ok and not mutable\nassert hash(ada) == hash(User(1, \"Ada\"))\nassert ada != renamed"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C",
+      "where": "struct: fields at fixed byte offsets in declaration order with padding for alignment; offsetof() gives each offset."
+    },
+    {
+      "system": "Rust",
+      "where": "struct with named fields; the default repr(Rust) lets the compiler reorder fields to reduce padding, repr(C) fixes C order."
+    },
+    {
+      "system": "Python",
+      "where": "dataclasses.dataclass generates __init__, __eq__ and __repr__ from annotated fields; frozen=True adds immutability and __hash__. typing.NamedTuple is a record that is also a tuple."
+    },
+    {
+      "system": "Java",
+      "where": "record classes (Java 16, JEP 395) declare final fields and get a canonical constructor, accessors, equals and hashCode."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "byte",
+      "role": "In unboxed layouts each field sits at a byte offset fixed at compile time, with padding to satisfy alignment."
+    },
+    {
+      "id": "pointer",
+      "role": "In boxed runtimes fields hold references; JavaScript engines map field names to slots through a hidden class shared by objects of the same shape."
+    },
+    {
+      "term": "field name",
+      "role": "A compile-time label that the compiler turns into an offset or slot index."
+    }
+  ],
+  "operations": [
+    {
+      "name": "read or write a field",
+      "time": "O(1)",
+      "note": "A fixed offset in C or Rust; an inline-cached slot in JavaScript engines."
+    },
+    {
+      "name": "construct",
+      "time": "O(f)",
+      "note": "f is the number of fields, fixed by the type."
+    },
+    {
+      "name": "copy with one field changed",
+      "time": "O(f)"
+    }
+  ],
+  "space": "The sum of the fields' sizes plus alignment padding, or a header plus one slot per field in boxed runtimes",
+  "advantages": [
+    "Field names document meaning and catch swaps that a tuple accepts, such as lat and lon.",
+    "Adding a field breaks only the code that constructs the record, not the code that reads other fields by name.",
+    "Field access is a fixed offset, with no hashing or search as in a map."
+  ],
+  "disadvantages": [
+    "The field set is fixed at compile time: data with keys known only at run time needs a map.",
+    "In structural type systems (TypeScript) two unrelated records with the same fields are interchangeable; telling them apart needs a branded type.",
+    "In C and Rust, field order affects padding, so a careless order can waste bytes per value."
+  ],
+  "often_used_with": [
+    {
+      "id": "tagged-union",
+      "why": "Each alternative of a tagged union usually carries a record as its payload."
+    },
+    {
+      "id": "branded-type",
+      "why": "Branding a record type stops values of the same shape but different meaning from being mixed."
+    },
+    {
+      "id": "builder",
+      "why": "A builder assembles a record with many optional fields step by step, then validates it once."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "tuple",
+      "difference": "A tuple's components are known by position, a record's by name; both are products of a fixed set of typed parts."
+    },
+    {
+      "id": "map",
+      "difference": "A map's keys are run-time data and any number of them may exist; a record's field names are fixed by its type at compile time."
+    },
+    {
+      "id": "tagged-union",
+      "difference": "A record holds all its fields at once (AND); a tagged union holds exactly one of its alternatives (OR)."
+    }
+  ]
+}

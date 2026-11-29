@@ -1,0 +1,119 @@
+{
+  "id": "doubly-linked-list",
+  "name": "Doubly linked list",
+  "aliases": [
+    "doubly linked list",
+    "two-way linked list"
+  ],
+  "family": "linked-sequences",
+  "level": "concrete",
+  "definition": "A sequence of nodes in which each node holds an element, a pointer to the next node and a pointer to the previous one. Implementations often close it into a ring through a sentinel node so that the ends need no null checks.",
+  "diagnosis": "Two pointers per node: any node you hold can be unlinked, or have a node inserted before or after it, in O(1), and the list can be walked in both directions.",
+  "choose_when": "You hold references to elements and must remove or move them in O(1) from anywhere in the order, as in an LRU list or a scheduler run queue.",
+  "analogies": [
+    {
+      "title": "Train of coupled carriages",
+      "text": "Each carriage is coupled to the one in front and the one behind. A carriage in the middle can be uncoupled by joining its two neighbours, without touching any other carriage.",
+      "breaks": "A train has a locomotive at one end; a sentinel-based list is a closed loop with no special first carriage."
+    },
+    {
+      "title": "Hand-holding circle",
+      "text": "Children stand in a ring, each holding a left and a right hand. One child leaves by letting the two neighbours join hands; a new child enters between any two.",
+      "breaks": "The circle has no start; the list's sentinel marks a fixed place where the order begins and ends."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "interface DNode<T> { value: T; prev: DNode<T>; next: DNode<T> }\n\n// Circular, with a sentinel: no null checks at either end.\nclass DoublyLinkedList<T> {\n  private readonly end = {} as DNode<T>; // sentinel, no value\n  size = 0;\n\n  constructor() {\n    this.end.prev = this.end.next = this.end;\n  }\n\n  private linkBefore(node: DNode<T>, at: DNode<T>): DNode<T> {\n    [node.prev, node.next] = [at.prev, at];\n    at.prev.next = node;\n    at.prev = node;\n    this.size++;\n    return node;\n  }\n\n  pushBack(value: T): DNode<T> {\n    return this.linkBefore({ value } as DNode<T>, this.end);\n  }\n\n  // O(1) given the node: both neighbours are reachable from it.\n  remove(node: DNode<T>): T {\n    node.prev.next = node.next;\n    node.next.prev = node.prev;\n    this.size--;\n    return node.value;\n  }\n\n  moveToFront(node: DNode<T>): void {\n    this.remove(node);\n    this.linkBefore(node, this.end.next);\n  }\n\n  toArray(backwards = false): T[] {\n    const out: T[] = [];\n    const step = (n: DNode<T>) => (backwards ? n.prev : n.next);\n    for (let n = step(this.end); n !== this.end; n = step(n)) {\n      out.push(n.value);\n    }\n    return out;\n  }\n}",
+      "check": "const l = new DoublyLinkedList<number>();\nconst n1 = l.pushBack(1);\nconst n2 = l.pushBack(2);\nconst n3 = l.pushBack(3);\nl.moveToFront(l.pushBack(0));\nif (l.toArray().join() !== '0,1,2,3') throw new Error('push');\nif (l.remove(n2) !== 2) throw new Error('remove');\nl.moveToFront(n3);\nif (l.toArray().join() !== '3,0,1') throw new Error('move');\nif (l.toArray(true).join() !== '1,0,3') throw new Error('backwards');\nif (l.size !== 3 || n1.next.next !== n3) throw new Error('ring');"
+    },
+    {
+      "language": "python",
+      "code": "from typing import Any, Iterator, Optional\n\n\nclass Node:\n    __slots__ = (\"value\", \"prev\", \"next\")\n\n    def __init__(self, value: Any = None) -> None:\n        self.value = value\n        self.prev: \"Node\" = self\n        self.next: \"Node\" = self\n\n\nclass DoublyLinkedList:\n    def __init__(self) -> None:\n        self.end = Node()  # sentinel: end.next is first, end.prev last\n\n    def insert_before(self, at: Node, value: Any) -> Node:\n        node = Node(value)\n        node.prev, node.next = at.prev, at\n        at.prev.next = node\n        at.prev = node\n        return node\n\n    def append(self, value: Any) -> Node:\n        return self.insert_before(self.end, value)\n\n    def unlink(self, node: Node) -> Any:\n        node.prev.next = node.next\n        node.next.prev = node.prev\n        return node.value\n\n    def last(self) -> Optional[Any]:\n        return None if self.end.prev is self.end else self.end.prev.value\n\n    def __iter__(self) -> Iterator[Any]:\n        node = self.end.next\n        while node is not self.end:\n            yield node.value\n            node = node.next",
+      "check": "d = DoublyLinkedList()\na = d.append(\"a\")\nc = d.append(\"c\")\nd.insert_before(c, \"b\")\nassert list(d) == [\"a\", \"b\", \"c\"] and d.last() == \"c\"\nassert d.unlink(a) == \"a\" and d.unlink(c) == \"c\"\nassert list(d) == [\"b\"] and d.last() == \"b\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Linux kernel",
+      "where": "struct list_head (include/linux/list.h) is a circular, intrusive doubly linked list with a sentinel head; list_del unlinks a node in O(1)."
+    },
+    {
+      "system": "C++",
+      "where": "std::list is a doubly linked list; its iterators stay valid across insertions and erasures of other elements."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.LinkedList is a doubly linked list implementing both List and Deque."
+    },
+    {
+      "system": "CPython",
+      "where": "The pure-Python OrderedDict in Lib/collections/__init__.py keeps key order in a circular doubly linked list with a sentinel root."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "pointer",
+      "role": "Each node stores both its predecessor and its successor."
+    },
+    {
+      "term": "sentinel node",
+      "role": "A value-less node closing the ring, so first and last need no special case."
+    }
+  ],
+  "operations": [
+    {
+      "name": "insert before or after a known node",
+      "time": "O(1)"
+    },
+    {
+      "name": "delete a known node",
+      "time": "O(1)"
+    },
+    {
+      "name": "push or pop at either end",
+      "time": "O(1)"
+    },
+    {
+      "name": "access the i-th element",
+      "time": "O(min(i, n - i))",
+      "note": "Walk from whichever end is closer."
+    },
+    {
+      "name": "search for a value",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(n), two pointers per element plus allocator overhead per node",
+  "advantages": [
+    "Deleting or moving a node you hold is O(1) anywhere in the list.",
+    "Bidirectional traversal from any node.",
+    "Element addresses never change, so external handles to nodes stay valid."
+  ],
+  "disadvantages": [
+    "Two pointers per node: on a 64-bit machine 16 bytes of links per element before allocator overhead.",
+    "O(n) index access and poor cache locality compared to an array.",
+    "Every insertion or removal updates four pointers, so lock-free versions are much harder than for a singly linked list."
+  ],
+  "often_used_with": [
+    {
+      "id": "lru-cache",
+      "why": "An LRU cache moves a hit node to the front and evicts from the back of a doubly linked list, with a hash map from key to node."
+    },
+    {
+      "id": "deque",
+      "why": "A doubly linked list implements a deque with O(1) worst case at both ends."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "singly-linked-list",
+      "difference": "A singly linked list has only next pointers, so removing a node you hold needs its predecessor and costs O(n); a doubly linked list does it in O(1)."
+    },
+    {
+      "id": "deque",
+      "difference": "Deque is the contract (push and pop at both ends); a doubly linked list is one representation, a growable ring buffer is another."
+    }
+  ]
+}

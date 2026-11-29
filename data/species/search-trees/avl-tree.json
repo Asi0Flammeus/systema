@@ -1,0 +1,114 @@
+{
+  "id": "avl-tree",
+  "name": "AVL tree",
+  "aliases": [
+    "height-balanced tree",
+    "Adelson-Velsky and Landis tree"
+  ],
+  "family": "search-trees",
+  "level": "concrete",
+  "definition": "A binary search tree in which, at every node, the heights of the left and right subtrees differ by at most one. Each node stores its height (or a balance factor in -1, 0, +1), and after an insert or delete the nodes on the changed path are restored by single or double rotations.",
+  "diagnosis": "The balance bound is on subtree heights at every node (|h(left) - h(right)| <= 1), which caps the height at about 1.44 log2 n, strictly tighter than a red-black tree's 2 log2 n.",
+  "choose_when": "You need an ordered map whose lookups far outnumber its updates, and want the shallowest balanced binary tree.",
+  "analogies": [
+    {
+      "title": "Mobile hanging from the ceiling",
+      "text": "Each rod (node) holds two sub-mobiles, and no side may hang more than one level lower than the other. When adding a piece makes one side sag too far, you rehang the rod around a different pivot (a rotation).",
+      "breaks": "A real mobile balances weight; an AVL tree balances height, so one side may hold many more nodes than the other."
+    },
+    {
+      "title": "Tournament seeding rule",
+      "text": "Every bracket half may be at most one round deeper than the other half, at every level of the bracket. Adding a late entrant may force a local reshuffle of which sub-bracket plays which.",
+      "breaks": "Reshuffling a bracket changes who meets whom; a rotation keeps the left-to-right order of all keys unchanged."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Avl = { key: number; h: number; left: Avl | null; right: Avl | null };\n\nconst height = (n: Avl | null): number => (n ? n.h : 0);\nconst fix = (n: Avl): Avl => {\n  n.h = 1 + Math.max(height(n.left), height(n.right));\n  return n;\n};\n\nfunction rotateRight(y: Avl): Avl {\n  const x = y.left!;\n  y.left = x.right;\n  x.right = fix(y);\n  return fix(x);\n}\n\nfunction rotateLeft(x: Avl): Avl {\n  const y = x.right!;\n  x.right = y.left;\n  y.left = fix(x);\n  return fix(y);\n}\n\n// Restore |height(left) - height(right)| <= 1 at n.\nfunction rebalance(n: Avl): Avl {\n  fix(n);\n  const balance = height(n.left) - height(n.right);\n  if (balance > 1) {\n    const l = n.left!;\n    if (height(l.left) < height(l.right)) n.left = rotateLeft(l);\n    return rotateRight(n);\n  }\n  if (balance < -1) {\n    const r = n.right!;\n    if (height(r.right) < height(r.left)) n.right = rotateRight(r);\n    return rotateLeft(n);\n  }\n  return n;\n}\n\nfunction insert(n: Avl | null, key: number): Avl {\n  if (!n) return { key, h: 1, left: null, right: null };\n  if (key < n.key) n.left = insert(n.left, key);\n  else if (key > n.key) n.right = insert(n.right, key);\n  else return n;\n  return rebalance(n);\n}",
+      "check": "let root: Avl | null = null;\nfor (let k = 1; k <= 1000; k++) root = insert(root, k);\nfor (let k = 1000; k >= 1; k -= 3) root = insert(root, k + 0.5);\nconst keys: number[] = [];\nconst verify = (n: Avl | null): number => {\n  if (!n) return 0;\n  const hl = verify(n.left);\n  keys.push(n.key);\n  const hr = verify(n.right);\n  if (Math.abs(hl - hr) > 1) throw new Error(\"unbalanced at \" + n.key);\n  if (n.h !== 1 + Math.max(hl, hr)) throw new Error(\"stale height\");\n  return n.h;\n};\nconst h = verify(root);\nif (keys.some((k, i) => i > 0 && keys[i - 1] >= k)) throw new Error(\"order\");\nif (keys.length !== 1334) throw new Error(\"count \" + keys.length);\nif (h > 1.45 * Math.log2(keys.length + 2)) throw new Error(\"height \" + h);",
+      "note": "rebalance is also what delete calls on its way back up; deletion itself is the plain BST delete, omitted here."
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\nfrom typing import Optional\n\n\n@dataclass\nclass Avl:\n    key: int\n    h: int = 1\n    left: Optional[\"Avl\"] = None\n    right: Optional[\"Avl\"] = None\n\n\ndef height(n: Optional[Avl]) -> int:\n    return n.h if n else 0\n\n\ndef fix(n: Avl) -> Avl:\n    n.h = 1 + max(height(n.left), height(n.right))\n    return n\n\n\ndef rotate_right(y: Avl) -> Avl:\n    x = y.left\n    y.left = x.right\n    x.right = fix(y)\n    return fix(x)\n\n\ndef rotate_left(x: Avl) -> Avl:\n    y = x.right\n    x.right = y.left\n    y.left = fix(x)\n    return fix(y)\n\n\ndef rebalance(n: Avl) -> Avl:\n    fix(n)\n    balance = height(n.left) - height(n.right)\n    if balance > 1:\n        if height(n.left.left) < height(n.left.right):\n            n.left = rotate_left(n.left)  # left-right case\n        return rotate_right(n)\n    if balance < -1:\n        if height(n.right.right) < height(n.right.left):\n            n.right = rotate_right(n.right)  # right-left case\n        return rotate_left(n)\n    return n\n\n\ndef insert(n: Optional[Avl], key: int) -> Avl:\n    if n is None:\n        return Avl(key)\n    if key == n.key:\n        return n\n    if key < n.key:\n        n.left = insert(n.left, key)\n    else:\n        n.right = insert(n.right, key)\n    return rebalance(n)",
+      "check": "import math\n\nroot = None\nfor k in range(1, 1001):\n    root = insert(root, k)\nfor k in range(1000, 0, -3):\n    root = insert(root, k + 0.5)\nkeys = []\n\n\ndef verify(n):\n    if n is None:\n        return 0\n    hl = verify(n.left)\n    keys.append(n.key)\n    hr = verify(n.right)\n    assert abs(hl - hr) <= 1 and n.h == 1 + max(hl, hr)\n    return n.h\n\n\nh = verify(root)\nassert keys == sorted(keys) and len(keys) == 1334\nassert h <= 1.45 * math.log2(len(keys) + 2)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "OpenZFS",
+      "where": "module/avl/avl.c provides the generic avl_tree_t used across ZFS for in-memory sorted indexes (avl_add, avl_find, avl_nearest)."
+    },
+    {
+      "system": "Windows kernel",
+      "where": "The Rtl generic table routines come in an AVL flavour: RtlInitializeGenericTableAvl, RtlInsertElementGenericTableAvl, RtlLookupElementGenericTableAvl."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "binary-search-tree",
+      "role": "The underlying ordered binary tree and its search, insert and delete."
+    },
+    {
+      "id": "signed-integer",
+      "role": "The stored height (or balance factor -1, 0, +1) of each node."
+    },
+    {
+      "id": "pointer",
+      "role": "Child links that rotations rewire."
+    }
+  ],
+  "operations": [
+    {
+      "name": "search",
+      "time": "O(log n)",
+      "note": "Worst case; height is below 1.4405 log2(n + 2)."
+    },
+    {
+      "name": "insert",
+      "time": "O(log n)",
+      "note": "At most one single or double rotation restores balance after an insert."
+    },
+    {
+      "name": "delete",
+      "time": "O(log n)",
+      "note": "May rotate at every level of the path, O(log n) rotations worst case."
+    },
+    {
+      "name": "rotation",
+      "time": "O(1)"
+    },
+    {
+      "name": "in-order traversal",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(n): key, two pointers and a small height or balance field per node",
+  "advantages": [
+    "Shallowest of the common balanced binary trees: worst-case height about 1.44 log2 n versus 2 log2 n for red-black.",
+    "Every operation is O(log n) in the worst case, not just on average.",
+    "The height field makes order-statistic and subtree-size extensions easy to keep up to date during rotations."
+  ],
+  "disadvantages": [
+    "Deletion can trigger a rotation at every level, while a red-black tree needs at most three.",
+    "Updating heights on every insert path costs more writes than red-black recolouring, so write-heavy workloads run slower.",
+    "Two pointers per key and one pointer chase per level remain, so on disk or in cache-sensitive code a B-tree wins."
+  ],
+  "often_used_with": [
+    {
+      "id": "ordered-map",
+      "why": "An AVL tree is one standard implementation of the ordered map contract."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "red-black-tree",
+      "difference": "AVL bounds the height difference of sibling subtrees to 1, so it is shallower; red-black bounds only black height, so it rebalances less on updates."
+    },
+    {
+      "id": "binary-search-tree",
+      "difference": "An AVL tree is a binary search tree whose rotations keep every node's subtree heights within 1; a plain BST can degenerate to height n."
+    }
+  ]
+}

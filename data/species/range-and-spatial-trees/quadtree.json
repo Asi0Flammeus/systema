@@ -1,0 +1,106 @@
+{
+  "id": "quadtree",
+  "name": "Quadtree",
+  "aliases": [
+    "quad tree"
+  ],
+  "family": "range-and-spatial-trees",
+  "level": "concrete",
+  "definition": "A tree over a square region of the plane in which every internal node has exactly four children, one per quadrant (NW, NE, SW, SE), obtained by cutting the node's square at its centre. A leaf holds either a few points (point-region quadtree) or one uniform value for its whole square (region quadtree, as for images).",
+  "diagnosis": "The split is fixed by space, always at the square's centre and always four-way on both axes at once; the data decides only whether a square is split, not where. A k-d tree splits one axis at a time at a point chosen from the data.",
+  "choose_when": "Two-dimensional points or pixels are unevenly dense and you need region queries, collision candidates or nearest neighbours with cheap inserts, for example in a map viewer, a game world or the compression of an image with large uniform areas.",
+  "analogies": [
+    {
+      "title": "Web map tiles",
+      "text": "Each zoom level cuts every tile into four smaller tiles, and the digits of a tile's key name the quadrant chosen at each level, which is exactly the path from the root of a quadtree.",
+      "breaks": "A tile pyramid is complete at every zoom level; a quadtree splits only the squares that hold too many points."
+    },
+    {
+      "title": "Dividing a search area among teams",
+      "text": "A search party covers a field; whenever a square has too many leads for one team, it is cut into four squares, one per sub-team. Dense areas end with many small squares, empty areas with one large square.",
+      "breaks": "Teams search in parallel; the tree is searched by descending only into the squares that intersect the query."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Point = { x: number; y: number };\ntype Box = { x: number; y: number; half: number }; // centre, half side\n\nconst contains = (b: Box, p: Point): boolean =>\n  p.x >= b.x - b.half && p.x < b.x + b.half &&\n  p.y >= b.y - b.half && p.y < b.y + b.half;\n\nconst meets = (b: Box, lo: Point, hi: Point): boolean =>\n  lo.x < b.x + b.half && hi.x >= b.x - b.half &&\n  lo.y < b.y + b.half && hi.y >= b.y - b.half;\n\nclass Quadtree {\n  private points: Point[] = [];\n  private kids: Quadtree[] | null = null;\n  constructor(private box: Box, private capacity = 4,\n              private depth = 0) {}\n\n  insert(p: Point): boolean {\n    if (!contains(this.box, p)) return false;\n    if (!this.kids) {\n      if (this.points.length < this.capacity || this.depth >= 20) {\n        this.points.push(p);\n        return true;\n      }\n      this.split();\n    }\n    return this.kids!.some((kid) => kid.insert(p));\n  }\n\n  private split(): void {\n    const { x, y, half } = this.box;\n    const h = half / 2;\n    this.kids = [[-h, -h], [h, -h], [-h, h], [h, h]].map(([dx, dy]) =>\n      new Quadtree({ x: x + dx, y: y + dy, half: h }, this.capacity,\n                   this.depth + 1));\n    for (const p of this.points) this.kids.some((kid) => kid.insert(p));\n    this.points = [];\n  }\n\n  // Every point with lo <= p <= hi on both axes.\n  query(lo: Point, hi: Point, out: Point[] = []): Point[] {\n    if (!meets(this.box, lo, hi)) return out;\n    for (const p of this.points) {\n      if (p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y) {\n        out.push(p);\n      }\n    }\n    for (const kid of this.kids ?? []) kid.query(lo, hi, out);\n    return out;\n  }\n}",
+      "check": "let seed = 21;\nconst rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;\nconst qt = new Quadtree({ x: 50, y: 50, half: 50 });\nconst pts: Point[] = [];\nfor (let i = 0; i < 400; i++) {\n  const p = i % 2 ? { x: rand() * 100, y: rand() * 100 } : { x: 10 + rand() * 3, y: 80 + rand() * 3 };\n  pts.push(p);\n  if (!qt.insert(p)) throw new Error('rejected inside point');\n}\nif (qt.insert({ x: 100, y: 5 })) throw new Error('accepted outside point');\nfor (let q = 0; q < 100; q++) {\n  const lo = { x: rand() * 100, y: rand() * 100 }, hi = { x: lo.x + rand() * 30, y: lo.y + rand() * 30 };\n  const want = pts.filter((p) => p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y).length;\n  if (qt.query(lo, hi).length !== want) throw new Error('query count');\n}",
+      "note": "Point-region quadtree. The depth cap stops endless splitting when more than capacity points coincide."
+    },
+    {
+      "language": "python",
+      "code": "Tree = int | tuple  # a leaf colour, or four subtrees NW, NE, SW, SE\n\n\ndef build(img: list[list[int]], x: int, y: int, size: int) -> Tree:\n    \"\"\"Region quadtree: a uniform square is a leaf, else four children.\"\"\"\n    first = img[y][x]\n    if all(img[y + j][x + i] == first\n           for j in range(size) for i in range(size)):\n        return first\n    h = size // 2\n    return (build(img, x, y, h), build(img, x + h, y, h),\n            build(img, x, y + h, h), build(img, x + h, y + h, h))\n\n\ndef pixel(node: Tree, x: int, y: int, size: int) -> int:\n    while isinstance(node, tuple):\n        size //= 2\n        node = node[(x >= size) + 2 * (y >= size)]\n        x, y = x % size, y % size\n    return node\n\n\ndef leaves(node: Tree) -> int:\n    if isinstance(node, tuple):\n        return sum(leaves(child) for child in node)\n    return 1",
+      "check": "img = [[1 if (x >= 4 and y < 4) or (x == 1 and y == 6) else 0\n        for x in range(8)] for y in range(8)]\ntree = build(img, 0, 0, 8)\nassert all(pixel(tree, x, y, 8) == img[y][x] for y in range(8) for x in range(8))\nassert leaves(tree) == 10, leaves(tree)\nassert build([[5] * 4 for _ in range(4)], 0, 0, 4) == 5",
+      "note": "Region quadtree of a 2^k by 2^k image, as used for image compression: 64 pixels become 10 leaves here."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "D3.js",
+      "where": "The d3-quadtree module indexes points in a quadtree; d3-force uses it for the Barnes-Hut approximation of many-body forces and for collision detection."
+    },
+    {
+      "system": "Bing Maps",
+      "where": "The Bing Maps Tile System names each tile by a quadkey whose base-4 digits are the quadrant chosen at each zoom level."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "pointer",
+      "role": "Each internal node links to its four children."
+    },
+    {
+      "id": "float64",
+      "role": "Point coordinates and the centre and half side of each square."
+    },
+    {
+      "id": "dynamic-array",
+      "role": "A leaf's bucket of up to capacity points."
+    }
+  ],
+  "operations": [
+    {
+      "name": "insert point",
+      "time": "O(depth)",
+      "note": "Depth is O(log(D / d)) for side D and closest pair distance d, not bounded by log n."
+    },
+    {
+      "name": "range query",
+      "time": "O(n)",
+      "note": "Worst case. It descends only into squares that meet the query box, so a small box over well-spread points visits a few paths plus the k points reported."
+    },
+    {
+      "name": "point lookup",
+      "time": "O(depth)"
+    },
+    {
+      "name": "build region quadtree of an N-pixel image",
+      "time": "O(N log N)",
+      "note": "As written, each level rescans its square; a bottom-up build merging four uniform children is O(N)."
+    }
+  ],
+  "space": "O(n) nodes for well-spread points; clustered points create chains of nearly empty nodes",
+  "advantages": [
+    "Inserts need no rebalancing: a point only ever splits its own leaf.",
+    "The node for a square is computable from coordinates alone, which makes quadkeys and Morton-order tile names possible.",
+    "A region quadtree stores large uniform areas as a single leaf."
+  ],
+  "disadvantages": [
+    "Depth depends on how close points are, not on n: two very close points force many levels of splits.",
+    "Fixed to two dimensions; the 3D form is the octree, and the 2^k fan-out becomes wasteful above three dimensions.",
+    "Points exactly on a square boundary need a consistent tie rule (half-open squares here), or they are lost or counted twice."
+  ],
+  "often_used_with": [
+    {
+      "id": "recursion",
+      "why": "Build, insert and query recurse into the quadrants; each call works on a square of half the side."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "k-d-tree",
+      "difference": "A quadtree splits both axes at the square's centre into four children; a k-d tree splits one axis per level at a data point into two children, so its depth stays log2 n."
+    }
+  ]
+}

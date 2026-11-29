@@ -1,0 +1,110 @@
+{
+  "id": "heapsort",
+  "name": "Heapsort",
+  "aliases": [
+    "heap sort"
+  ],
+  "family": "sorting",
+  "level": "algorithm",
+  "tags": [
+    "sorting"
+  ],
+  "definition": "A comparison sort that turns the array into a binary max-heap in place, then repeatedly swaps the root (the maximum) with the last element of the heap, shrinks the heap by one, and sifts the new root down. It is in place and not stable.",
+  "diagnosis": "It is selection sort with the selection done by a binary heap built inside the input array: O(n log n) in the worst case with O(1) extra memory, which neither quicksort (worst case) nor merge sort (memory) offers.",
+  "choose_when": "You need a guaranteed O(n log n) sort with O(1) extra memory and no recursion, such as in a kernel or as the fallback that caps quicksort's worst case.",
+  "analogies": [
+    {
+      "title": "Repeatedly crowning a champion",
+      "text": "Players are arranged in a bracket where each winner sits above the two it beat. The champion leaves to the podium, the last-seeded player takes the empty top slot and plays its way down, and a new champion emerges.",
+      "breaks": "In a real tournament the champion leaves the room; here it is swapped into the end of the same array, which becomes the sorted part."
+    },
+    {
+      "title": "Taking the tallest from a pyramid of boxes",
+      "text": "Boxes are stacked so each is larger than the two it rests on. You lift the top one onto a shelf, move a box from the bottom row to the top, and let it sink until the rule holds again.",
+      "breaks": "Physical boxes cannot sink through heavier boxes; the sift-down swap is a teleport between levels."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function heapsort(a: number[]): number[] {\n  const n = a.length;\n  // build a max-heap: sift down every parent, last one first\n  for (let i = (n >> 1) - 1; i >= 0; i--) siftDown(a, i, n);\n  for (let end = n - 1; end > 0; end--) {\n    [a[0], a[end]] = [a[end], a[0]]; // max goes to its final slot\n    siftDown(a, 0, end);\n  }\n  return a;\n}\n\nfunction siftDown(a: number[], i: number, size: number): void {\n  for (;;) {\n    const left = 2 * i + 1;\n    const right = left + 1;\n    let largest = i;\n    if (left < size && a[left] > a[largest]) largest = left;\n    if (right < size && a[right] > a[largest]) largest = right;\n    if (largest === i) return;\n    [a[i], a[largest]] = [a[largest], a[i]];\n    i = largest;\n  }\n}\n\nconst out = heapsort([12, 11, 13, 5, 6, 7]);\n// [5, 6, 7, 11, 12, 13]",
+      "check": "const rng = ((s: number) => () => {\n  s = (s + 0x6d2b79f5) | 0;\n  let t = Math.imul(s ^ (s >>> 15), 1 | s);\n  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n})(7);\nconst rand = (n: number) => Array.from({ length: n }, () => Math.floor(rng() * 50));\n\n  if (out.join() !== '5,6,7,11,12,13') throw new Error('order');\n  for (let n = 0; n < 80; n++) {\n    const a = rand(n);\n    const want = [...a].sort((x, y) => x - y).join();\n    if (heapsort(a).join() !== want) throw new Error('random ' + n);\n  }"
+    },
+    {
+      "language": "python",
+      "code": "import heapq\n\n\ndef heapsort(a: list) -> list:\n    n = len(a)\n    for i in range(n // 2 - 1, -1, -1):\n        sift_down(a, i, n)\n    for end in range(n - 1, 0, -1):\n        a[0], a[end] = a[end], a[0]\n        sift_down(a, 0, end)\n    return a\n\n\ndef sift_down(a: list, i: int, size: int) -> None:\n    while True:\n        largest, left = i, 2 * i + 1\n        for c in (left, left + 1):\n            if c < size and a[c] > a[largest]:\n                largest = c\n        if largest == i:\n            return\n        a[i], a[largest] = a[largest], a[i]\n        i = largest\n\n\n# heapq gives a min-heap; popping it n times sorts, but not in place.\nh = [12, 11, 13, 5, 6, 7]\nheapq.heapify(h)\nby_pops = [heapq.heappop(h) for _ in range(6)]",
+      "check": "import random as _r\n_g = _r.Random(7)\ndef _rand(n): return [_g.randrange(50) for _ in range(n)]\nassert by_pops == [5, 6, 7, 11, 12, 13]\nfor n in range(80):\n    a = _rand(n)\n    assert heapsort(a[:]) == sorted(a)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Linux kernel",
+      "where": "lib/sort.c implements sort() as an in-place, non-recursive heapsort, chosen for its O(n log n) worst case and zero allocation."
+    },
+    {
+      "system": "GCC libstdc++",
+      "where": "std::partial_sort and the depth-limit fallback of std::sort's introsort use make_heap plus sort_heap (heapsort)."
+    },
+    {
+      "system": "Go",
+      "where": "The pdqsort in package sort and slices falls back to heapSort when too many bad pivots are chosen."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "binary-heap",
+      "role": "The input array is rearranged into a max-heap; the sorted suffix grows behind it."
+    },
+    {
+      "id": "array",
+      "role": "Heap and sorted output share one contiguous block, which is why no extra memory is needed."
+    },
+    {
+      "term": "comparison",
+      "role": "Sift-down compares a parent with its two children."
+    }
+  ],
+  "operations": [
+    {
+      "name": "build heap",
+      "time": "O(n)",
+      "note": "Bottom-up sift-down from the last parent."
+    },
+    {
+      "name": "sort n elements",
+      "time": "O(n log n)",
+      "note": "Best, average and worst case; about 2n log2 n comparisons."
+    }
+  ],
+  "space": "O(1) extra; in place, no recursion",
+  "advantages": [
+    "Worst case O(n log n) with O(1) extra memory: the only common sort with both.",
+    "No recursion and no allocation, so its stack and memory use are fixed in advance.",
+    "Can stop early: after k extractions the k largest elements are in place (partial sort in O(n + k log n))."
+  ],
+  "disadvantages": [
+    "Not stable: the root swap sends equal elements past each other to the far end.",
+    "Sift-down jumps between index i and 2i+1, so on large arrays almost every step misses the cache; typically 2 to 3 times slower than quicksort.",
+    "Not adaptive: sorted input costs as much as random input."
+  ],
+  "often_used_with": [
+    {
+      "id": "quicksort",
+      "why": "Introsort runs quicksort and switches to heapsort when recursion depth passes about 2 log2 n."
+    },
+    {
+      "id": "priority-queue",
+      "why": "Heapsort is n inserts and n extract-max operations on a priority queue, done inside the input array."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "binary-heap",
+      "difference": "The binary heap is the structure; heapsort is the algorithm that builds one in the input array and empties it to sort."
+    },
+    {
+      "id": "quicksort",
+      "difference": "Both are in-place and unstable, but heapsort has an O(n log n) worst case while quicksort is faster on average and can degrade to O(n^2)."
+    }
+  ]
+}

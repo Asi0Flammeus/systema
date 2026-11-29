@@ -1,0 +1,134 @@
+{
+  "id": "map",
+  "name": "Map",
+  "aliases": [
+    "dictionary",
+    "associative array",
+    "symbol table",
+    "dict"
+  ],
+  "family": "container-contracts",
+  "level": "abstract",
+  "definition": "An abstract collection of key-value pairs with distinct keys, supporting put (insert or replace the value for a key), get by key and delete by key. Keys are compared by equality only; the contract fixes no order and no representation.",
+  "diagnosis": "Each key maps to exactly one value and a put with an existing key replaces, never duplicates. No order is promised: sorted iteration and range queries make it an ordered map.",
+  "choose_when": "You look values up by an identifier (a name, an id, a string) rather than by position, and keys arrive at run time.",
+  "analogies": [
+    {
+      "title": "Coat check",
+      "text": "You hand over a coat and get a numbered ticket; later the ticket alone retrieves exactly that coat. Two coats never share a ticket number.",
+      "breaks": "The cloakroom issues the key; a map's caller chooses the keys."
+    },
+    {
+      "title": "Phone contacts",
+      "text": "Each contact name leads to one number; saving a new number under an existing name replaces the old one.",
+      "breaks": "Contacts apps list names alphabetically; a map promises no order."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "interface StrMap<V> {\n  get(key: string): V | undefined;\n  set(key: string, value: V): void; // replaces an existing value\n  delete(key: string): boolean;\n  readonly size: number;\n}\n\ntype Entry<V> = [key: string, value: V];\n\n// Over a chained hash table (16 fixed buckets, no resize here).\nclass BucketMap<V> implements StrMap<V> {\n  private buckets: Entry<V>[][] = Array.from({ length: 16 }, () => []);\n  size = 0;\n\n  private chain(key: string): Entry<V>[] {\n    let h = 0; // Java's String.hashCode: h = 31 * h + c\n    for (let i = 0; i < key.length; i++) {\n      h = (Math.imul(h, 31) + key.charCodeAt(i)) | 0;\n    }\n    return this.buckets[(h >>> 0) % this.buckets.length];\n  }\n\n  get(key: string): V | undefined {\n    return this.chain(key).find(([k]) => k === key)?.[1];\n  }\n\n  set(key: string, value: V): void {\n    const chain = this.chain(key);\n    const hit = chain.find(([k]) => k === key);\n    if (hit) hit[1] = value;\n    else {\n      chain.push([key, value]);\n      this.size++;\n    }\n  }\n\n  delete(key: string): boolean {\n    const chain = this.chain(key);\n    const i = chain.findIndex(([k]) => k === key);\n    if (i < 0) return false;\n    chain.splice(i, 1);\n    this.size--;\n    return true;\n  }\n}",
+      "check": "const m = new BucketMap<number>();\nfor (let i = 0; i < 50; i++) m.set('k' + i, i);\nm.set('k7', 700);\nif (m.size !== 50 || m.get('k7') !== 700 || m.get('k49') !== 49) {\n  throw new Error('get/set');\n}\nif (m.get('nope') !== undefined) throw new Error('missing key');\nif (!m.delete('k7') || m.delete('k7') || m.size !== 49) throw new Error('delete');",
+      "note": "JavaScript's built-in Map is the production version: a hash table that iterates in insertion order."
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Iterator, MutableMapping\n\n\nclass AssocList(MutableMapping[str, int]):\n    \"\"\"The map contract over a list of pairs: O(n) per lookup.\"\"\"\n\n    def __init__(self) -> None:\n        self._pairs: list[list] = []\n\n    def _find(self, key: str) -> int:\n        for i, (k, _) in enumerate(self._pairs):\n            if k == key:\n                return i\n        return -1\n\n    def __getitem__(self, key: str) -> int:\n        i = self._find(key)\n        if i < 0:\n            raise KeyError(key)\n        return self._pairs[i][1]\n\n    def __setitem__(self, key: str, value: int) -> None:\n        i = self._find(key)\n        if i < 0:\n            self._pairs.append([key, value])\n        else:\n            self._pairs[i][1] = value  # a key appears at most once\n\n    def __delitem__(self, key: str) -> None:\n        i = self._find(key)\n        if i < 0:\n            raise KeyError(key)\n        del self._pairs[i]\n\n    def __iter__(self) -> Iterator[str]:\n        return (k for k, _ in self._pairs)\n\n    def __len__(self) -> int:\n        return len(self._pairs)\n\n\n# The built-in dict is a hash table that keeps insertion order.\ncounts: dict[str, int] = {}\nfor w in \"to be or not to be\".split():\n    counts[w] = counts.get(w, 0) + 1",
+      "check": "m = AssocList()\nm[\"a\"] = 1\nm[\"a\"] = 2\nm[\"b\"] = 3\nassert len(m) == 2 and m[\"a\"] == 2 and \"b\" in m\nassert m.get(\"z\") is None and m.setdefault(\"c\", 9) == 9\ndel m[\"a\"]\nassert dict(m.items()) == {\"b\": 3, \"c\": 9}\ntry:\n    m[\"a\"]\nexcept KeyError:\n    pass\nelse:\n    raise AssertionError(\"deleted key still present\")\nassert counts == {\"to\": 2, \"be\": 2, \"or\": 1, \"not\": 1}\nassert list(counts) == [\"to\", \"be\", \"or\", \"not\"]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "CPython",
+      "where": "dict (Objects/dictobject.c) is an open-addressing hash table with a separate dense entries array; insertion order is guaranteed since Python 3.7."
+    },
+    {
+      "system": "Java",
+      "where": "The java.util.Map interface; HashMap (hash table), TreeMap (red-black tree) and LinkedHashMap (hash table plus insertion-order list) implement it."
+    },
+    {
+      "system": "JavaScript",
+      "where": "Map is specified by ECMAScript to iterate in insertion order; plain objects also serve as string-keyed maps."
+    },
+    {
+      "system": "Go",
+      "where": "The built-in map type is a hash table; the runtime deliberately randomizes iteration order."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "equality",
+      "role": "Decides when two keys are the same key; a hash consistent with it is needed for hash representations."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "chained-hash-table",
+      "role": "The usual representation: O(1) average put, get and delete."
+    },
+    {
+      "id": "open-addressing-hash-table",
+      "role": "Representation used by CPython dict and many modern hash maps."
+    },
+    {
+      "id": "red-black-tree",
+      "role": "Ordered representation, which upgrades the map to an ordered map."
+    }
+  ],
+  "operations": [
+    {
+      "name": "get",
+      "time": "O(1) average",
+      "note": "Hash representation; O(log n) for a tree, O(n) for an association list."
+    },
+    {
+      "name": "put (insert or replace)",
+      "time": "O(1) average",
+      "note": "Amortized: a hash table occasionally resizes."
+    },
+    {
+      "name": "delete",
+      "time": "O(1) average"
+    },
+    {
+      "name": "iterate all pairs",
+      "time": "O(n)",
+      "note": "In unspecified, insertion or key order depending on the implementation."
+    }
+  ],
+  "space": "O(n)",
+  "advantages": [
+    "Lookup by an arbitrary key in O(1) average instead of a linear search.",
+    "Keys can be any hashable or comparable value chosen at run time.",
+    "Replacing the representation (hash, tree) does not change callers that use only the contract."
+  ],
+  "disadvantages": [
+    "No order guarantee in the contract: code that relies on the iteration order of a specific map is not portable.",
+    "Keys must not change while stored; mutating a key changes its hash and makes the entry unreachable.",
+    "Hash representations have an O(n) worst case under adversarial keys unless the hash is randomized."
+  ],
+  "often_used_with": [
+    {
+      "id": "memoization",
+      "why": "Memoization stores computed results in a map keyed by the function's arguments."
+    },
+    {
+      "id": "lru-cache",
+      "why": "An LRU cache is a map from key to list node, plus a recency list."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "chained-hash-table",
+      "difference": "Map is the contract; a hash table (chained or open addressing) is the most common representation. 'Hash map' names the representation, not the contract."
+    },
+    {
+      "id": "ordered-map",
+      "difference": "A map promises nothing about order; an ordered map iterates in key order and answers floor, ceiling and range queries."
+    },
+    {
+      "id": "record",
+      "difference": "A record has a fixed set of field names known when the program is written; a map's keys are data that appear at run time."
+    }
+  ]
+}

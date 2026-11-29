@@ -1,0 +1,98 @@
+{
+  "id": "factory-method",
+  "name": "Factory method",
+  "aliases": [
+    "virtual constructor"
+  ],
+  "family": "creational-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "creational"
+  ],
+  "definition": "A pattern in which a Creator class declares a method that returns a Product and calls it in its own code instead of a constructor, while each ConcreteCreator subclass overrides that method to instantiate a ConcreteProduct. GoF intent: define an interface for creating an object, but let subclasses decide which class to instantiate. Factory Method lets a class defer instantiation to subclasses.",
+  "diagnosis": "One creation method, overridden in subclasses of the class that uses the product, so the concrete class is chosen by inheritance. A static function that picks a class from an argument (a simple factory) is not this pattern.",
+  "choose_when": "A framework class must create objects whose concrete class only its subclasses know, such as the document type of an editor or the iterator of each collection.",
+  "analogies": [
+    {
+      "title": "A franchise kitchen manual",
+      "text": "Every branch follows the same service procedure (Creator), which says 'serve the house bread' (the factory method). Each branch (ConcreteCreator) decides which bread that is (ConcreteProduct), and the procedure never changes.",
+      "breaks": "A branch can switch bread any day; a ConcreteCreator's choice is fixed in its class."
+    },
+    {
+      "title": "A print dialog and its drivers",
+      "text": "The operating system's print dialog runs the same steps for every printer and asks the installed driver to create the print job. Each driver (ConcreteCreator) returns its own job type (ConcreteProduct) behind a common job interface (Product)."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Product\ninterface Doc {\n  readonly kind: string;\n  save(): string;\n}\n// ConcreteProducts\nclass TextDoc implements Doc {\n  readonly kind = \"text\";\n  save(): string {\n    return \"plain text\";\n  }\n}\nclass SheetDoc implements Doc {\n  readonly kind = \"sheet\";\n  save(): string {\n    return \"rows and cells\";\n  }\n}\n// Creator: newDocument() calls the factory method, never `new TextDoc`.\nabstract class Editor {\n  readonly open: Doc[] = [];\n  protected abstract createDocument(): Doc; // the factory method\n  newDocument(): Doc {\n    const doc = this.createDocument();\n    this.open.push(doc);\n    return doc;\n  }\n}\n// ConcreteCreators: each decides which ConcreteProduct to build.\nclass TextEditor extends Editor {\n  protected createDocument(): Doc {\n    return new TextDoc();\n  }\n}\nclass SheetEditor extends Editor {\n  protected createDocument(): Doc {\n    return new SheetDoc();\n  }\n}",
+      "check": "const t = new TextEditor();\nif (t.newDocument().kind !== \"text\") throw new Error(\"text editor\");\nt.newDocument();\nif (t.open.length !== 2) throw new Error(\"creator logic must run\");\nconst s = new SheetEditor().newDocument();\nif (!(s instanceof SheetDoc) || s.save() !== \"rows and cells\") {\n  throw new Error(\"sheet editor must build a SheetDoc\");\n}"
+    },
+    {
+      "language": "python",
+      "code": "from abc import ABC, abstractmethod\n\n\nclass Channel(ABC):  # Product\n    @abstractmethod\n    def send(self, text: str) -> str: ...\n\n\nclass Email(Channel):  # ConcreteProduct\n    def send(self, text: str) -> str:\n        return f\"mail: {text}\"\n\n\nclass Sms(Channel):  # ConcreteProduct\n    def send(self, text: str) -> str:\n        return f\"sms: {text[:160]}\"\n\n\nclass Alerting(ABC):  # Creator\n    @abstractmethod\n    def make_channel(self) -> Channel: ...  # the factory method\n\n    def alert(self, text: str) -> str:\n        return self.make_channel().send(f\"[ALERT] {text}\")\n\n\nclass MailAlerting(Alerting):  # ConcreteCreator\n    def make_channel(self) -> Channel:\n        return Email()\n\n\nclass PagerAlerting(Alerting):  # ConcreteCreator\n    def make_channel(self) -> Channel:\n        return Sms()",
+      "check": "assert MailAlerting().alert(\"disk full\") == \"mail: [ALERT] disk full\"\nassert PagerAlerting().alert(\"x\" * 300) == \"sms: [ALERT] \" + \"x\" * 152\ntry:\n    Alerting()\n    raise AssertionError(\"the Creator is abstract\")\nexcept TypeError:\n    pass"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "Iterable.iterator() is declared by the interface and each collection (ArrayList, HashSet, TreeMap's key set) overrides it to return its own Iterator class."
+    },
+    {
+      "system": "Django",
+      "where": "In class-based views, FormMixin.get_form() instantiates whatever get_form_class() returns; a view subclass overrides get_form_class or sets form_class to choose the form."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "term:subclassing",
+      "role": "Each ConcreteCreator overrides the factory method to pick its ConcreteProduct."
+    },
+    {
+      "term": "term:dynamic dispatch",
+      "role": "The Creator's own call resolves to the subclass override at run time."
+    },
+    {
+      "term": "term:interface",
+      "role": "The Product type, the only thing the Creator relies on."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "The Creator never names a ConcreteProduct, so a new product needs a new subclass, not an edit of the Creator.",
+    "The Creator can supply a default product and let subclasses override it, a hook rather than an obligation.",
+    "Connects parallel class hierarchies: each class in one hierarchy creates its counterpart in the other (a figure and its manipulator, a collection and its iterator)."
+  ],
+  "disadvantages": [
+    "One ConcreteCreator subclass per product just to choose a class, which multiplies classes when nothing else varies.",
+    "The choice is fixed when the subclass is written; selecting the product from configuration at run time needs a different pattern.",
+    "Calling the factory method from the Creator's constructor runs the override before the subclass's fields are initialised, in both Java and TypeScript."
+  ],
+  "often_used_with": [
+    {
+      "id": "template-method",
+      "why": "The factory method is usually one step of a template method: the skeleton calls createX() where it needs an object."
+    },
+    {
+      "id": "iterator",
+      "why": "Each collection's iterator() is a factory method returning its own iterator class."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "abstract-factory",
+      "difference": "Factory method is one method overridden by subclasses of the class that uses the product; abstract factory is a separate object, handed to the client, with one creation method per product of a family."
+    },
+    {
+      "id": "builder",
+      "difference": "A factory method returns a finished product in a single call; a builder assembles one complex product over several calls and hands it over at the end."
+    },
+    {
+      "id": "prototype",
+      "difference": "Factory method picks the concrete class by subclassing the creator; prototype needs no creator subclass because it copies a configured instance."
+    }
+  ]
+}

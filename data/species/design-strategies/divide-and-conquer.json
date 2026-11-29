@@ -1,0 +1,108 @@
+{
+  "id": "divide-and-conquer",
+  "name": "Divide and conquer",
+  "aliases": [
+    "D&C"
+  ],
+  "family": "design-strategies",
+  "level": "pattern",
+  "tags": [
+    "technique",
+    "strategy"
+  ],
+  "definition": "A strategy that splits a problem into subproblems of the same kind, typically a constant fraction of the original size and independent of one another, solves each recursively, and combines their answers. Its cost follows the recurrence T(n) = a T(n / b) + f(n), which the master theorem solves.",
+  "diagnosis": "The subproblems are disjoint, so no answer is reused and each is solved once by construction; when the same subproblem recurs, the problem calls for dynamic programming instead.",
+  "choose_when": "The input splits into parts whose answers combine cheaply (sorting, counting inversions, multiplying large numbers, FFT, closest pair) and you want n log n or better instead of a quadratic sweep.",
+  "analogies": [
+    {
+      "title": "Counting votes in an election",
+      "text": "Each polling station counts its own ballots, each district adds its stations' totals, and the nation adds the districts'. Stations are the independent subproblems and addition is the combine step.",
+      "breaks": "A count splits once into many uneven parts; divide and conquer keeps splitting until the parts are trivially small."
+    },
+    {
+      "title": "Sorting a stack of exams with helpers",
+      "text": "You split the pile between two helpers, who each split theirs again, until each holds one exam; sorted piles are then merged pairwise on the way back up.",
+      "breaks": "Helpers work in parallel; a program runs the halves one after the other unless it is explicitly parallelised."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Count pairs i < j with a[i] > a[j]: split, solve each half, then\n// count the pairs that cross the split while merging.\nfunction inversions(a: number[]): [sorted: number[], count: number] {\n  if (a.length <= 1) return [a, 0];\n  const mid = a.length >> 1;\n  const [left, x] = inversions(a.slice(0, mid));\n  const [right, y] = inversions(a.slice(mid));\n  const merged: number[] = [];\n  let cross = 0;\n  let i = 0;\n  let j = 0;\n  while (i < left.length && j < right.length) {\n    if (left[i] <= right[j]) {\n      merged.push(left[i++]);\n    } else {\n      cross += left.length - i; // right[j] beats every left[i..]\n      merged.push(right[j++]);\n    }\n  }\n  merged.push(...left.slice(i), ...right.slice(j));\n  return [merged, x + y + cross];\n}",
+      "check": "const brute = (a: number[]) => {\n  let n = 0;\n  for (let i = 0; i < a.length; i++) {\n    for (let j = i + 1; j < a.length; j++) if (a[i] > a[j]) n++;\n  }\n  return n;\n};\nfor (let t = 0; t < 50; t++) {\n  const a = Array.from({ length: t }, () => Math.floor(Math.random() * 9));\n  const [s, n] = inversions(a);\n  if (n !== brute(a)) throw new Error(\"count wrong for \" + a);\n  if (s.join() !== [...a].sort((p, q) => p - q).join()) {\n    throw new Error(\"not sorted\");\n  }\n}"
+    },
+    {
+      "language": "python",
+      "code": "def karatsuba(x: int, y: int) -> int:\n    \"\"\"Multiply nonnegative integers with three half-size products.\"\"\"\n    if x < 10 or y < 10:\n        return x * y  # base case: a single digit\n    m = max(len(str(x)), len(str(y))) // 2\n    p = 10 ** m\n    a, b = divmod(x, p)  # x = a*p + b\n    c, d = divmod(y, p)  # y = c*p + d\n    ac = karatsuba(a, c)\n    bd = karatsuba(b, d)\n    # (a+b)(c+d) - ac - bd = ad + bc: one product instead of two.\n    mid = karatsuba(a + b, c + d) - ac - bd\n    return ac * p * p + mid * p + bd",
+      "check": "import random\n\nfor _ in range(200):\n    x = random.randrange(10 ** random.randrange(1, 60))\n    y = random.randrange(10 ** random.randrange(1, 60))\n    assert karatsuba(x, y) == x * y, (x, y)\nassert karatsuba(1234, 5678) == 7006652",
+      "note": "Three recursive products of half size give O(n^log2(3)), about O(n^1.585), against O(n^2) for schoolbook multiplication."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "CPython",
+      "where": "k_mul in Objects/longobject.c multiplies large integers with Karatsuba once both operands exceed a cutoff in digits, and falls back to schoolbook multiplication below it."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.concurrent.ForkJoinPool with RecursiveTask runs divide-and-conquer tasks in parallel by work stealing; Arrays.parallelSort is built on it."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "recursion",
+      "role": "Each subproblem is solved by the same procedure, usually as a recursive call."
+    },
+    {
+      "term": "term:combine step",
+      "role": "Builds the answer from the subanswers, a merge or an addition; its cost is f(n) in the recurrence."
+    }
+  ],
+  "operations": [
+    {
+      "name": "count inversions",
+      "time": "O(n log n)",
+      "space": "O(n)",
+      "note": "T(n) = 2 T(n/2) + O(n); brute force is O(n^2)."
+    },
+    {
+      "name": "Karatsuba multiplication",
+      "time": "O(n^1.585)",
+      "note": "T(n) = 3 T(n/2) + O(n) for n-digit numbers."
+    }
+  ],
+  "advantages": [
+    "Turns many quadratic problems into O(n log n) ones, when the combine step is linear.",
+    "Independent subproblems run in parallel with no coordination until the combine step.",
+    "Subproblems eventually fit in cache, so it is naturally cache-efficient without tuning (cache-oblivious algorithms rely on this)."
+  ],
+  "disadvantages": [
+    "Call overhead dominates on small inputs, so real implementations switch to a simple method below a cutoff (schoolbook multiplication, insertion sort).",
+    "Exponential when subproblems overlap: computing fib(n) as fib(n - 1) + fib(n - 2) without a cache.",
+    "Unbalanced splits destroy the bound: quicksort degrades to O(n^2) with consistently bad pivots."
+  ],
+  "often_used_with": [
+    {
+      "id": "merge-sort",
+      "why": "Merge sort is the archetype: split in halves, sort each, merge in linear time."
+    },
+    {
+      "id": "quicksort",
+      "why": "Quicksort puts the work in the split (partition) and needs no combine step."
+    },
+    {
+      "id": "recursion",
+      "why": "The usual way to express solving each part with the same procedure."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "dynamic-programming",
+      "difference": "Divide and conquer splits into disjoint subproblems, each solved once by construction; dynamic programming is for overlapping subproblems and stores answers to reuse them."
+    },
+    {
+      "id": "binary-search",
+      "difference": "Binary search is often filed under divide and conquer, but it discards one half and has no combine step: decrease and conquer, with one subproblem per level."
+    }
+  ]
+}

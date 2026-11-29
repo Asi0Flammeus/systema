@@ -1,9 +1,14 @@
 {
   "id": "float32",
   "name": "32-bit float",
-  "aliases": ["single precision", "binary32", "float", "f32"],
+  "aliases": [
+    "single precision",
+    "binary32",
+    "float",
+    "f32"
+  ],
   "family": "numeric-atoms",
-  "nature": "primitive-type",
+  "level": "primitive",
   "definition": "A 32-bit IEEE 754 binary floating-point number: one sign bit, an 8-bit biased exponent and a 23-bit fraction, encoding sign x 1.fraction x 2^(exponent - 127). It represents about 7 significant decimal digits over a range of roughly 1e-45 to 3.4e38, plus signed zero, two infinities and NaN.",
   "diagnosis": "The binary point floats: the exponent field moves it, so the gap between two neighbouring values grows with their magnitude. Integers above 2^24 can no longer all be represented.",
   "choose_when": "You store or compute many real-valued measurements where 7 digits are enough and memory or throughput matters (graphics, audio samples, machine-learning weights).",
@@ -33,27 +38,65 @@
     }
   ],
   "specimens": [
-    { "system": "IEEE 754", "where": "Defined as the binary32 interchange format in IEEE 754-1985 and its 2008 and 2019 revisions." },
-    { "system": "GPUs", "where": "The default numeric type of shader languages (float in GLSL and HLSL) and of vertex and texture data." },
-    { "system": "NumPy and PyTorch", "where": "numpy.float32 and torch.float32; PyTorch tensors default to it because it halves memory against float64." },
-    { "system": "WebAssembly", "where": "f32 is one of the four core value types, next to i32, i64 and f64." }
+    {
+      "system": "IEEE 754",
+      "where": "Defined as the binary32 interchange format in IEEE 754-1985 and its 2008 and 2019 revisions."
+    },
+    {
+      "system": "GPUs",
+      "where": "The default numeric type of shader languages (float in GLSL and HLSL) and of vertex and texture data."
+    },
+    {
+      "system": "NumPy and PyTorch",
+      "where": "numpy.float32 and torch.float32; PyTorch tensors default to it because it halves memory against float64."
+    },
+    {
+      "system": "WebAssembly",
+      "where": "f32 is one of the four core value types, next to i32, i64 and f64."
+    }
   ],
   "primitives": [
-    { "id": "bit", "role": "32 of them, split into three fields." },
-    { "id": "unsigned-integer", "role": "The exponent and fraction fields are each read as an unsigned integer before the formula is applied." }
+    {
+      "id": "bit",
+      "role": "32 of them, split into three fields."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "The exponent and fraction fields are each read as an unsigned integer before the formula is applied."
+    }
   ],
   "operations": [
-    { "name": "add, subtract, multiply, divide", "time": "O(1)", "note": "One hardware instruction; the result is rounded to the nearest representable value." },
-    { "name": "compare", "time": "O(1)", "note": "NaN compares unequal to everything, itself included." }
+    {
+      "name": "add, subtract, multiply, divide",
+      "time": "O(1)",
+      "note": "One hardware instruction; the result is rounded to the nearest representable value."
+    },
+    {
+      "name": "compare",
+      "time": "O(1)",
+      "note": "NaN compares unequal to everything, itself included."
+    }
   ],
   "space": "4 bytes",
   "bit_layout": {
     "width_bits": 32,
     "width_note": "The same three-field scheme at 64 bits is float64 (1, 11, 52) and at 16 bits is half precision (1, 5, 10).",
     "fields": [
-      { "name": "sign", "bits": 1, "meaning": "0 for positive, 1 for negative. Zero has both signs." },
-      { "name": "exponent", "bits": 8, "meaning": "Power of two plus a bias of 127. All zeros marks zero and subnormals, all ones marks infinity and NaN." },
-      { "name": "fraction", "bits": 23, "meaning": "The digits after the binary point of 1.fraction; the leading 1 is implicit and not stored." }
+      {
+        "name": "sign",
+        "bits": 1,
+        "meaning": "0 for positive, 1 for negative. Zero has both signs."
+      },
+      {
+        "name": "exponent",
+        "bits": 8,
+        "meaning": "Power of two plus a bias of 127. All zeros marks zero and subnormals, all ones marks infinity and NaN."
+      },
+      {
+        "name": "fraction",
+        "bits": 23,
+        "meaning": "The digits after the binary point of 1.fraction; the leading 1 is implicit and not stored."
+      }
     ],
     "example": {
       "value": "-6.25",
@@ -73,11 +116,23 @@
     "Cannot represent every integer above 2^24 = 16 777 216, so it is unsafe as an identifier or a counter."
   ],
   "often_used_with": [
-    { "id": "array", "why": "Almost always stored in bulk as a contiguous typed array (Float32Array, a tensor), which is where the memory saving counts." },
-    { "id": "matrix", "why": "Transformation matrices and neural-network weight matrices are grids of float32." }
+    {
+      "id": "array",
+      "why": "Almost always stored in bulk as a contiguous typed array (Float32Array, a tensor), which is where the memory saving counts."
+    },
+    {
+      "id": "matrix",
+      "why": "Transformation matrices and neural-network weight matrices are grids of float32."
+    }
   ],
   "confused_with": [
-    { "id": "float64", "difference": "Same scheme with 11 exponent bits and 52 fraction bits: about 16 digits instead of 7. 'float' means float32 in C, Java and Rust's f32, but float64 in Python and JavaScript." },
-    { "id": "signed-integer", "difference": "An integer spaces its values evenly (every whole number in range) and is exact; a float spaces them by magnitude and rounds." }
+    {
+      "id": "float64",
+      "difference": "Same scheme with 11 exponent bits and 52 fraction bits: about 16 digits instead of 7. 'float' means float32 in C, Java and Rust's f32, but float64 in Python and JavaScript."
+    },
+    {
+      "id": "signed-integer",
+      "difference": "An integer spaces its values evenly (every whole number in range) and is exact; a float spaces them by magnitude and rounds."
+    }
   ]
 }

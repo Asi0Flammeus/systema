@@ -1,0 +1,137 @@
+{
+  "id": "float64",
+  "name": "64-bit float",
+  "aliases": [
+    "double precision",
+    "binary64",
+    "double",
+    "f64"
+  ],
+  "family": "numeric-atoms",
+  "level": "primitive",
+  "definition": "A 64-bit IEEE 754 binary floating-point number: one sign bit, an 11-bit exponent biased by 1023 and a 52-bit fraction, encoding sign x 1.fraction x 2^(exponent - 1023). It gives 15 to 17 significant decimal digits over a range of about 4.9e-324 (smallest subnormal) to 1.8e308, plus signed zero, two infinities and NaN.",
+  "diagnosis": "53 significant bits (52 stored plus the implicit 1): every integer up to 2^53 = 9007199254740992 is exact, above it only every second one. float32 has 24 such bits and loses integers above 2^24.",
+  "choose_when": "You compute with real numbers in general-purpose or scientific code and 7 digits of float32 are not enough, but decimal exactness (money) is not required.",
+  "analogies": [
+    {
+      "title": "A lab notebook in scientific notation",
+      "text": "Every measurement is written as a sign, 16 significant digits and a power of ten. The digits are the fraction, the power is the exponent, and both a proton radius and the age of the universe fit the same page format.",
+      "breaks": "The notebook is decimal and writes 0.1 exactly; float64 stores the nearest binary fraction, 0.1000000000000000055511151231257827."
+    },
+    {
+      "title": "A map with zoom levels",
+      "text": "Each zoom level doubles the scale, and every screen shows the same number of pixels. The zoom level is the exponent and the pixel is the last fraction bit: detail relative to what is on screen is the same at every level.",
+      "breaks": "A map can zoom out forever; past about 1.8e308 a float64 becomes Infinity."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Every JavaScript number is a float64.\nfunction float64Bits(value: number): string {\n  const view = new DataView(new ArrayBuffer(8));\n  view.setFloat64(0, value); // big-endian: sign bit first\n  const hi = view.getUint32(0).toString(2).padStart(32, \"0\");\n  const lo = view.getUint32(4).toString(2).padStart(32, \"0\");\n  const bits = hi + lo;\n  return `${bits[0]} ${bits.slice(1, 12)} ${bits.slice(12)}`;\n}\n\n// 53 significant bits: integers are exact up to 2^53.\nconst safe = Number.MAX_SAFE_INTEGER; // 2^53 - 1\nconst collapsed = 2 ** 53 + 1 === 2 ** 53; // true\n\n// Gap between 1 and the next float64.\nconst epsilon = Number.EPSILON; // 2^-52, about 2.2e-16\n\n// Decimal fractions are rounded on input.\nconst sum = 0.1 + 0.2; // 0.30000000000000004\n\n// Compare with a tolerance scaled to the operands.\nfunction close(a: number, b: number, rel = 1e-9): boolean {\n  return Math.abs(a - b) <= rel * Math.max(Math.abs(a), Math.abs(b));\n}\n\nconst overflow = Number.MAX_VALUE * 2; // Infinity",
+      "check": "const expected = '1 10000000001 1001' + '0'.repeat(48);\nif (float64Bits(-6.25) !== expected) throw new Error(float64Bits(-6.25));\nif (float64Bits(1) !== '0 01111111111 ' + '0'.repeat(52)) throw new Error('one');\nif (safe !== 9007199254740991 || !collapsed) throw new Error('2^53');\nif (epsilon !== 2 ** -52) throw new Error('epsilon');\nif (sum === 0.3 || !close(sum, 0.3)) throw new Error('0.1 + 0.2');\nif (overflow !== Infinity) throw new Error('overflow');\nif (Math.fround(16777217) === 16777217 || 16777217 + 0 !== 16777217) throw new Error('2^24 + 1 is exact in float64 only');"
+    },
+    {
+      "language": "python",
+      "code": "import math\nimport struct\nimport sys\n\n\ndef float64_bits(value: float) -> str:\n    (raw,) = struct.unpack(\">Q\", struct.pack(\">d\", value))\n    bits = f\"{raw:064b}\"\n    return f\"{bits[0]} {bits[1:12]} {bits[12:]}\"\n\n\ndigits = sys.float_info.dig         # 15\nmant = sys.float_info.mant_dig      # 53, implicit bit included\ncollapsed = 2.0**53 + 1 == 2.0**53  # True\ngap = math.ulp(1.0)                 # 2.220446049250313e-16\nexact_hex = (0.1).hex()             # \"0x1.999999999999ap-4\"\nok = math.isclose(0.1 + 0.2, 0.3)   # True, rel_tol 1e-09\nnan = float(\"nan\")\nnan_unequal = nan != nan            # True",
+      "check": "assert float64_bits(-6.25) == \"1 10000000001 1001\" + \"0\" * 48\nassert (digits, mant) == (15, 53) and collapsed\nassert gap == 2.0**-52 == sys.float_info.epsilon\nassert exact_hex == \"0x1.999999999999ap-4\"\nassert ok and 0.1 + 0.2 != 0.3 and nan_unequal\nassert float64_bits(float(\"-inf\")) == \"1 11111111111 \" + \"0\" * 52"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "JavaScript",
+      "where": "Number is a float64 and, with BigInt, the only numeric type; Number.MAX_SAFE_INTEGER is 2^53 - 1 because of the 53-bit significand."
+    },
+    {
+      "system": "CPython",
+      "where": "float wraps a C double; sys.float_info reports mant_dig 53 and dig 15."
+    },
+    {
+      "system": "JSON (RFC 8259)",
+      "where": "Notes that interoperable numbers are those within IEEE 754 binary64 precision, so 64-bit IDs are often sent as strings."
+    },
+    {
+      "system": "WebAssembly",
+      "where": "f64 is one of the four core value types, next to i32, i64 and f32."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "bit",
+      "role": "64 of them, split into sign, exponent and fraction fields."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "The exponent (11 bits) and fraction (52 bits) fields are each read as an unsigned integer before the formula is applied."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add, subtract, multiply, divide, sqrt",
+      "time": "O(1)",
+      "note": "Correctly rounded to the nearest representable value, as IEEE 754 requires."
+    },
+    {
+      "name": "compare",
+      "time": "O(1)",
+      "note": "NaN compares unequal to everything, itself included; -0 equals +0."
+    }
+  ],
+  "space": "8 bytes",
+  "bit_layout": {
+    "width_bits": 64,
+    "width_note": "Fixed at 64. The same scheme is float32 at 32 bits (1, 8, 23); x87 extended precision uses 80 bits (1, 15, 64 with an explicit integer bit) and binary128 is (1, 15, 112).",
+    "fields": [
+      {
+        "name": "sign",
+        "bits": 1,
+        "meaning": "0 for positive, 1 for negative. Zero has both signs."
+      },
+      {
+        "name": "exponent",
+        "bits": 11,
+        "meaning": "Power of two plus a bias of 1023. All zeros marks zero and subnormals, all ones marks infinity and NaN."
+      },
+      {
+        "name": "fraction",
+        "bits": 52,
+        "meaning": "The digits after the binary point of 1.fraction; the leading 1 is implicit and not stored."
+      }
+    ],
+    "example": {
+      "value": "-6.25",
+      "bits": "1 10000000001 1001000000000000000000000000000000000000000000000000",
+      "note": "-6.25 = -1.5625 x 2^2. Exponent field 2 + 1023 = 1025; fraction 0.5625 = binary 0.1001."
+    }
+  },
+  "advantages": [
+    "15 to 17 significant digits: enough that rounding error rarely shows in everyday computation.",
+    "Exact for every integer up to 2^53, so it can serve as an integer type for counts and indices below 9e15.",
+    "Range up to 1.8e308 at constant relative precision, with hardware support on every general-purpose CPU."
+  ],
+  "disadvantages": [
+    "Decimal fractions are still inexact: 0.1 + 0.2 != 0.3, so money needs integers of cents or a decimal type.",
+    "Twice the memory and bandwidth of float32, and half the lanes per SIMD register.",
+    "Integers above 2^53 silently lose their low bits, so 64-bit database IDs are corrupted when parsed as a JavaScript number.",
+    "Addition is not associative, so a parallel sum can differ from a sequential one in the last digits."
+  ],
+  "often_used_with": [
+    {
+      "id": "matrix",
+      "why": "Scientific linear algebra (LAPACK, NumPy's default dtype) runs on matrices of float64."
+    },
+    {
+      "id": "array",
+      "why": "Bulk numeric data is held in contiguous float64 arrays (Float64Array, numpy.ndarray)."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "float32",
+      "difference": "Same three-field scheme with 8 exponent and 23 fraction bits: about 7 digits instead of 16. 'float' means float32 in C and Java, float64 in Python and JavaScript."
+    },
+    {
+      "id": "signed-integer",
+      "difference": "An int64 holds every integer up to 9.2e18 exactly; a float64 holds every integer only up to 2^53 (9.0e15) but reaches 1.8e308 by rounding."
+    }
+  ]
+}

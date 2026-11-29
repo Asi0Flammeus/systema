@@ -1,0 +1,102 @@
+{
+  "id": "state-pattern",
+  "name": "State pattern",
+  "aliases": [
+    "state (GoF)",
+    "objects for states"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern in which a Context holds a reference to a State object and delegates its state-dependent methods to it; each ConcreteState implements the behaviour for one state and replaces the context's state object to make a transition. GoF intent: allow an object to alter its behavior when its internal state changes; the object will appear to change its class.",
+  "diagnosis": "The behaviour object is swapped by the states themselves (or the context) as a consequence of the operations, so the same call does different things over the life of one object, without conditionals on a state flag.",
+  "choose_when": "An object's behaviour depends on a mode that changes at run time, and the switch statements over that mode are spread across many methods.",
+  "analogies": [
+    {
+      "title": "Vending machine modes",
+      "text": "The same coin slot and button do different things whether the machine is waiting, has credit, or is sold out; each mode decides what the button does and which mode comes next.",
+      "breaks": "A real machine has one circuit board with conditionals; the pattern makes each mode a separate object."
+    },
+    {
+      "title": "Phone ring modes",
+      "text": "Pressing the side switch moves a phone between ring, vibrate and silent, and an incoming call (same event) produces a different reaction in each mode."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// State: one method per event the Context receives.\ninterface TurnstileState {\n  coin(t: Turnstile): string;\n  push(t: Turnstile): string;\n}\n\n// ConcreteStates: behaviour for one state, and its transitions.\nconst Locked: TurnstileState = {\n  coin(t) {\n    t.state = Unlocked;\n    return \"unlocked\";\n  },\n  push() {\n    return \"blocked\";\n  },\n};\nconst Unlocked: TurnstileState = {\n  coin() {\n    return \"refund\";\n  },\n  push(t) {\n    t.state = Locked;\n    return \"pass\";\n  },\n};\n\n// Context: delegates to whatever State it currently holds.\nclass Turnstile {\n  state: TurnstileState = Locked;\n  coin(): string {\n    return this.state.coin(this);\n  }\n  push(): string {\n    return this.state.push(this);\n  }\n}\n\nconst gate = new Turnstile();",
+      "check": "const log = [gate.push(), gate.coin(), gate.coin(), gate.push(), gate.push()];\nif (log.join() !== \"blocked,unlocked,refund,pass,blocked\") {\n  throw new Error(log.join());\n}\nif (gate.state !== Locked) throw new Error(\"should end locked\");",
+      "note": "The state objects hold no fields, so they are shared by every turnstile (flyweight states)."
+    },
+    {
+      "language": "python",
+      "code": "from __future__ import annotations\n\n\nclass State:  # State\n    def publish(self, doc: Document) -> None:\n        raise NotImplementedError\n\n    def edit(self, doc: Document, text: str) -> None:\n        raise PermissionError(f\"cannot edit in {type(self).__name__}\")\n\n\nclass Draft(State):  # ConcreteState\n    def publish(self, doc: Document) -> None:\n        doc.state = Review()\n\n    def edit(self, doc: Document, text: str) -> None:\n        doc.text = text\n\n\nclass Review(State):  # ConcreteState\n    def publish(self, doc: Document) -> None:\n        doc.state = Published()\n\n\nclass Published(State):  # ConcreteState\n    def publish(self, doc: Document) -> None:\n        pass\n\n\nclass Document:  # Context\n    def __init__(self) -> None:\n        self.state: State = Draft()\n        self.text = \"\"\n\n    def publish(self) -> None:\n        self.state.publish(self)\n\n    def edit(self, text: str) -> None:\n        self.state.edit(self, text)",
+      "check": "d = Document()\nd.edit(\"v1\")\nd.publish()\nassert isinstance(d.state, Review)\ntry:\n    d.edit(\"v2\")\n    raise AssertionError(\"edit in review must fail\")\nexcept PermissionError:\n    pass\nd.publish()\nd.publish()\nassert isinstance(d.state, Published) and d.text == \"v1\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Android",
+      "where": "com.android.internal.util.StateMachine (used by the Wi-Fi stack) delivers each message to the current State object's processMessage, and states call transitionTo to switch."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "polymorphic dispatch",
+      "role": "The context's call resolves to the current state object's method."
+    },
+    {
+      "term": "object reference",
+      "role": "The context's mutable field pointing at the current state, reassigned on transitions."
+    },
+    {
+      "id": "finite-state-machine",
+      "role": "The set of states and transitions that the pattern encodes as classes."
+    }
+  ],
+  "operations": [
+    {
+      "name": "handle an event",
+      "time": "O(1)",
+      "note": "One delegation, plus the state's own work."
+    }
+  ],
+  "advantages": [
+    "Each state's behaviour is in one class, instead of the same switch over a mode repeated in every method.",
+    "Adding a state is adding a class; existing states change only where they transition to it.",
+    "Transitions are explicit assignments, so invalid ones simply have no code path."
+  ],
+  "disadvantages": [
+    "Transitions are scattered across state classes, so the whole machine cannot be read in one table.",
+    "Many small classes for a machine with two or three states and few events, where a switch is shorter.",
+    "States need access to the context's internals to act, which widens the context's interface."
+  ],
+  "often_used_with": [
+    {
+      "id": "flyweight",
+      "why": "Stateless state objects are shared by every context instance."
+    },
+    {
+      "id": "singleton",
+      "why": "Each ConcreteState is often a single shared instance, as Locked and Unlocked above."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "strategy",
+      "difference": "In the state pattern the behaviour object changes itself during the object's life as a result of the calls; in strategy the client picks the algorithm and it stays until the client swaps it."
+    },
+    {
+      "id": "template-method",
+      "difference": "Template method varies steps by subclassing, fixed for the object's lifetime; the state pattern varies behaviour by swapping a delegate object at run time."
+    },
+    {
+      "id": "finite-state-machine",
+      "difference": "A finite-state machine is the abstract model (states, events, transition table); the state pattern is one object-oriented way to implement it, with a class per state."
+    }
+  ]
+}

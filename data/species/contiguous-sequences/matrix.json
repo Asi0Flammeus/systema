@@ -1,0 +1,118 @@
+{
+  "id": "matrix",
+  "name": "Matrix",
+  "aliases": [
+    "two-dimensional array",
+    "2D array",
+    "dense matrix"
+  ],
+  "family": "contiguous-sequences",
+  "level": "concrete",
+  "definition": "A rows x cols grid of elements stored in one contiguous block, where element (r, c) is at offset r * cols + c in row-major order or c * rows + r in column-major order. The per-dimension steps between neighbours are the strides.",
+  "diagnosis": "Two indexes mapped to one offset by strides over a single block: it is not an array of separately allocated rows, so row length is uniform and moving to the next row is one stride jump.",
+  "choose_when": "Your data is a dense, rectangular grid (an image, a dynamic programming table, a linear algebra operand) and you traverse it by row or column.",
+  "analogies": [
+    {
+      "title": "Spreadsheet printed on one long paper roll",
+      "text": "Rows are printed one after another on the roll. To find row 3, column 2, you unroll 3 row lengths and then 2 cells.",
+      "breaks": "A spreadsheet can have rows of different visible widths; a matrix row always has exactly cols elements."
+    },
+    {
+      "title": "Seats in a cinema",
+      "text": "Seat (row R, seat S) is found by counting R full rows and then S seats; every row has the same number of seats.",
+      "breaks": "You can walk down a cinema column as easily as along a row; in memory, the column walk jumps a whole row each step and misses the cache."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Row-major: element (r, c) sits at offset r * cols + c.\nclass Matrix {\n  readonly data: Float64Array;\n\n  constructor(readonly rows: number, readonly cols: number) {\n    this.data = new Float64Array(rows * cols);\n  }\n\n  static from(rows: number[][]): Matrix {\n    const m = new Matrix(rows.length, rows[0].length);\n    rows.forEach((row, r) => row.forEach((v, c) => m.set(r, c, v)));\n    return m;\n  }\n\n  get(r: number, c: number): number {\n    return this.data[r * this.cols + c];\n  }\n\n  set(r: number, c: number, v: number): void {\n    this.data[r * this.cols + c] = v;\n  }\n\n  times(b: Matrix): Matrix {\n    if (this.cols !== b.rows) throw new Error(\"shape mismatch\");\n    const out = new Matrix(this.rows, b.cols);\n    // i-k-j order walks both operands along rows, in memory order.\n    for (let i = 0; i < this.rows; i++) {\n      for (let k = 0; k < this.cols; k++) {\n        const a = this.get(i, k);\n        for (let j = 0; j < b.cols; j++) {\n          out.data[i * out.cols + j] += a * b.get(k, j);\n        }\n      }\n    }\n    return out;\n  }\n}",
+      "check": "const a = Matrix.from([[1, 2], [3, 4]]);\nconst b = Matrix.from([[5, 6], [7, 8]]);\nconst p = a.times(b);\nif (p.data.join(',') !== '19,22,43,50') throw new Error('product');\nif (p.get(1, 0) !== 43) throw new Error('get');\nlet threw = false;\ntry { a.times(new Matrix(3, 1)); } catch { threw = true; }\nif (!threw) throw new Error('shape check');"
+    },
+    {
+      "language": "python",
+      "code": "from array import array\nfrom typing import Optional\n\n\nclass Matrix:\n    \"\"\"A view: offset of (r, c) = r * strides[0] + c * strides[1].\"\"\"\n\n    def __init__(self, rows: int, cols: int,\n                 data: Optional[array] = None,\n                 strides: Optional[tuple[int, int]] = None) -> None:\n        self.rows, self.cols = rows, cols\n        if data is None:\n            data = array(\"d\", [0.0] * (rows * cols))\n        self.data = data\n        self.strides = strides or (cols, 1)  # row-major default\n\n    def __getitem__(self, rc: tuple[int, int]) -> float:\n        r, c = rc\n        return self.data[r * self.strides[0] + c * self.strides[1]]\n\n    def __setitem__(self, rc: tuple[int, int], v: float) -> None:\n        r, c = rc\n        self.data[r * self.strides[0] + c * self.strides[1]] = v\n\n    def transposed(self) -> \"Matrix\":\n        # O(1): same block, strides swapped, as NumPy's .T does.\n        s0, s1 = self.strides\n        return Matrix(self.cols, self.rows, self.data, (s1, s0))",
+      "check": "m = Matrix(2, 3)\nfor r in range(2):\n    for c in range(3):\n        m[r, c] = 10 * r + c\nassert list(m.data) == [0, 1, 2, 10, 11, 12]\nt = m.transposed()\nassert (t.rows, t.cols) == (3, 2) and t[2, 1] == 12\nassert t.data is m.data\nm[1, 2] = 99\nassert t[2, 1] == 99"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "NumPy",
+      "where": "ndarray stores a data pointer plus shape and strides; order='C' is row-major, order='F' column-major, and .T returns a view with the strides reversed."
+    },
+    {
+      "system": "C",
+      "where": "int m[3][4] is 12 contiguous ints in row-major order; m[r][c] is at offset r * 4 + c."
+    },
+    {
+      "system": "Fortran and LAPACK",
+      "where": "Arrays are column-major; LAPACK routines take a leading-dimension argument (LDA) that is the column stride."
+    },
+    {
+      "system": "Eigen",
+      "where": "Matrix types are column-major by default; RowMajor is a template option."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The single block holding all rows * cols elements."
+    },
+    {
+      "term": "stride",
+      "role": "The step in elements between neighbours along one dimension."
+    }
+  ],
+  "operations": [
+    {
+      "name": "read or write element (r, c)",
+      "time": "O(1)"
+    },
+    {
+      "name": "scan along the contiguous dimension",
+      "time": "O(n)",
+      "note": "Sequential memory; scanning the other dimension jumps a full stride per step."
+    },
+    {
+      "name": "transpose",
+      "time": "O(r * c)",
+      "note": "O(1) as a strided view that shares the block."
+    },
+    {
+      "name": "multiply n x n matrices",
+      "time": "O(n^3)",
+      "note": "Naive triple loop; blocked and Strassen-type algorithms lower the constant or exponent."
+    }
+  ],
+  "space": "O(rows * cols)",
+  "advantages": [
+    "Element access is one multiply and one add, with no row pointer to follow.",
+    "One allocation for the whole grid instead of one per row.",
+    "Strides allow transposes, row slices and sub-blocks as views without copying."
+  ],
+  "disadvantages": [
+    "Traversing against the layout (columns of a row-major matrix) jumps a stride per element and can be several times slower.",
+    "Stores every cell: a sparse grid wastes memory compared to CSR or a hash map of coordinates.",
+    "Rows cannot have different lengths and cannot be resized independently."
+  ],
+  "often_used_with": [
+    {
+      "id": "dynamic-programming",
+      "why": "Tabulated dynamic programming (edit distance, knapsack) fills a matrix cell by cell."
+    },
+    {
+      "id": "levenshtein-distance",
+      "why": "The edit-distance table is an (m + 1) x (n + 1) matrix."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "adjacency-matrix",
+      "difference": "An adjacency matrix is a matrix used for one purpose: cell (u, v) records the edge from u to v; matrix names the storage layout only."
+    },
+    {
+      "id": "array",
+      "difference": "An array of arrays (jagged array, Python list of lists) allocates each row separately and can have ragged rows; a matrix is one block with uniform strides."
+    }
+  ]
+}

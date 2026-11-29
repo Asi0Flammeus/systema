@@ -1,0 +1,135 @@
+{
+  "id": "lsm-tree",
+  "name": "LSM tree",
+  "aliases": [
+    "log-structured merge-tree",
+    "log-structured merge tree"
+  ],
+  "family": "logs",
+  "level": "concrete",
+  "tags": [
+    "append-only"
+  ],
+  "definition": "A key-value store layout that buffers writes in a sorted in-memory table (the memtable, made durable by a write-ahead log), flushes it when full as an immutable sorted file (a run, or SSTable), and later merges runs in the background (compaction). A read checks the memtable, then runs from newest to oldest, and the first version found wins; deletes are written as tombstones.",
+  "diagnosis": "Writes never update data in place: every put or delete is a new version appended in memory and later rewritten by merging sorted runs. A B-tree updates its pages in place; an LSM tree trades that for sequential writes and extra read and compaction work.",
+  "choose_when": "The workload is write-heavy (ingestion, time series, event stores) on storage where sequential writes are much cheaper than random ones, and reads can afford checking several runs, helped by Bloom filters.",
+  "analogies": [
+    {
+      "title": "In-tray, filing boxes and a yearly archive",
+      "text": "New papers go in a desk tray kept in order; when it is full it becomes a sorted box on the shelf. To find a paper you check the tray, then boxes from newest to oldest. From time to time several boxes are merged into one, throwing out superseded copies.",
+      "breaks": "An office clerk would remove a thrown-out paper at once; an LSM tree marks it with a tombstone that is only dropped when compaction reaches the oldest level."
+    },
+    {
+      "title": "Patch notes on a printed manual",
+      "text": "Instead of reprinting a manual for each change, errata sheets are stacked in front of it; a reader checks the newest sheet first. Eventually the sheets are merged into a new edition.",
+      "breaks": "Errata are read by people who skim; an LSM read must consult every run whose key range might hold the key unless a filter rules it out."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Value = string | null; // null is a tombstone\ntype Entry = [string, Value];\ntype Run = Entry[]; // sorted by key, immutable once written\nconst byKey = (a: Entry, b: Entry) => (a[0] < b[0] ? -1 : 1);\n\nclass LsmTree {\n  private memtable = new Map<string, Value>();\n  private runs: Run[] = []; // newest first\n  constructor(private limit = 4, private maxRuns = 3) {}\n\n  put(key: string, value: string): void {\n    this.write(key, value);\n  }\n  delete(key: string): void {\n    this.write(key, null);\n  }\n  get(key: string): string | undefined {\n    if (this.memtable.has(key)) return this.memtable.get(key) ?? undefined;\n    for (const run of this.runs) {\n      let lo = 0, hi = run.length - 1;\n      while (lo <= hi) {\n        const mid = (lo + hi) >> 1;\n        const k = run[mid][0];\n        if (k === key) return run[mid][1] ?? undefined;\n        if (k < key) lo = mid + 1;\n        else hi = mid - 1;\n      }\n    }\n    return undefined;\n  }\n  private write(key: string, value: Value): void {\n    this.memtable.set(key, value); // a real store logs to a WAL first\n    if (this.memtable.size < this.limit) return;\n    this.runs.unshift([...this.memtable].sort(byKey));\n    this.memtable.clear();\n    if (this.runs.length > this.maxRuns) this.compact();\n  }\n  private compact(): void {\n    const merged = new Map<string, Value>();\n    for (const run of [...this.runs].reverse()) {\n      for (const [k, v] of run) merged.set(k, v); // newer versions win\n    }\n    // Merging every run reaches the oldest data: tombstones can go.\n    this.runs = [[...merged].filter(([, v]) => v !== null).sort(byKey)];\n  }\n}",
+      "check": "const db = new LsmTree();\nfor (let i = 0; i < 40; i++) db.put(\"k\" + (i % 10), \"v\" + i);\nfor (let i = 0; i < 10; i += 2) db.delete(\"k\" + i);\nfor (let i = 0; i < 10; i++) {\n  const want = i % 2 === 0 ? undefined : \"v\" + (30 + i);\n  if (db.get(\"k\" + i) !== want) throw new Error(\"k\" + i + \" \" + db.get(\"k\" + i));\n}\nif (db[\"runs\"].length > 3) throw new Error(\"compaction did not run\");\nif (db.get(\"missing\") !== undefined) throw new Error(\"missing key\");",
+      "note": "The TypeScript compaction rebuilds through a map for brevity; real compaction is a streaming k-way merge, as in the Python version."
+    },
+    {
+      "language": "python",
+      "code": "import bisect\nimport heapq\n\nTOMBSTONE = None\n\n\nclass LsmTree:\n    def __init__(self, limit: int = 4, max_runs: int = 3) -> None:\n        self.memtable: dict[str, str | None] = {}\n        self.runs: list[list[tuple[str, str | None]]] = []  # newest first\n        self.limit, self.max_runs = limit, max_runs\n\n    def put(self, key: str, value: str | None) -> None:\n        self.memtable[key] = value  # after appending to a WAL\n        if len(self.memtable) >= self.limit:\n            self.runs.insert(0, sorted(self.memtable.items()))\n            self.memtable = {}\n            if len(self.runs) > self.max_runs:\n                self.compact()\n\n    def get(self, key: str) -> str | None:\n        if key in self.memtable:\n            return self.memtable[key]\n        for run in self.runs:\n            i = bisect.bisect_left(run, (key,))\n            if i < len(run) and run[i][0] == key:\n                return run[i][1]\n        return None\n\n    def compact(self) -> None:\n        # k-way merge of sorted runs; age 0 is newest, so it sorts first.\n        tagged = [\n            [(k, age, v) for k, v in run] for age, run in enumerate(self.runs)\n        ]\n        out: list[tuple[str, str | None]] = []\n        for k, _, v in heapq.merge(*tagged):\n            if out and out[-1][0] == k:\n                continue  # an older version of a key already kept\n            out.append((k, v))\n        self.runs = [[(k, v) for k, v in out if v is not TOMBSTONE]]",
+      "check": "db = LsmTree()\nfor i in range(40):\n    db.put(f\"k{i % 10}\", f\"v{i}\")\nfor i in range(0, 10, 2):\n    db.put(f\"k{i}\", TOMBSTONE)\nfor i in range(10):\n    want = None if i % 2 == 0 else f\"v{30 + i}\"\n    assert db.get(f\"k{i}\") == want, (i, db.get(f\"k{i}\"))\nassert len(db.runs) <= 3 and db.get(\"missing\") is None\nassert all(r == sorted(r) for r in db.runs)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "LevelDB",
+      "where": "A skip-list memtable and a log file, flushed to SSTables organised in levels L0 to L6, with leveled compaction and per-table Bloom filters."
+    },
+    {
+      "system": "RocksDB",
+      "where": "LevelDB's design extended with column families, leveled (default), universal and FIFO compaction styles, and pluggable memtables."
+    },
+    {
+      "system": "Apache Cassandra",
+      "where": "Writes go to the commit log and a memtable, flushed to immutable SSTables merged by size-tiered, leveled or time-window compaction strategies."
+    },
+    {
+      "system": "Apache HBase",
+      "where": "Each store has a MemStore backed by the write-ahead log and flushes to HFiles, merged by minor and major compactions."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "skip-list",
+      "role": "A common memtable: sorted, concurrent inserts, cheap in-order flush (LevelDB, RocksDB default)."
+    },
+    {
+      "id": "array",
+      "role": "Each flushed run is an immutable array of key-value entries sorted by key, stored in blocks with an index."
+    },
+    {
+      "id": "write-ahead-log",
+      "role": "Makes the in-memory memtable durable until it is flushed to a run."
+    },
+    {
+      "term": "merge of sorted runs",
+      "role": "Compaction streams several sorted runs into one, keeping only the newest version of each key."
+    }
+  ],
+  "operations": [
+    {
+      "name": "put or delete",
+      "time": "O(log m) amortized",
+      "note": "m is the memtable size. Compaction later rewrites each entry once for every level it moves through (write amplification)."
+    },
+    {
+      "name": "point get",
+      "time": "O(r log n)",
+      "note": "r runs are checked newest first; Bloom filters skip most runs that lack the key."
+    },
+    {
+      "name": "range scan",
+      "time": "O(r log n + k)",
+      "note": "A merging iterator over the memtable and every overlapping run."
+    },
+    {
+      "name": "compaction",
+      "time": "O(n) per merge",
+      "note": "Sequential reads and writes; runs in the background and competes with foreground I/O."
+    }
+  ],
+  "space": "O(n) plus obsolete versions and tombstones not yet compacted away (space amplification)",
+  "advantages": [
+    "Writes become sequential: a put is a memory insert plus a WAL append, and disk writes happen in large sorted batches.",
+    "Immutable runs need no page-level locking and compress well, since whole files are written at once.",
+    "Compaction strategy tunes the trade-off: leveled for reads and space, tiered for write throughput."
+  ],
+  "disadvantages": [
+    "A read may consult several runs; point reads of absent keys rely on Bloom filters to stay fast.",
+    "Write amplification: with leveled compaction, moving data into the next level rewrites up to fanout (10 by default in LevelDB and RocksDB) times as many bytes, so the total is on the order of fanout times the number of levels.",
+    "Deletes are tombstones that cost space and slow scans until compaction reaches the oldest data.",
+    "Background compaction can saturate disk I/O and cause latency spikes if it falls behind the write rate."
+  ],
+  "often_used_with": [
+    {
+      "id": "bloom-filter",
+      "why": "One filter per run lets a point read skip runs that cannot contain the key."
+    },
+    {
+      "id": "write-ahead-log",
+      "why": "Every write is logged before it enters the memtable, and the log segment is dropped after the flush."
+    },
+    {
+      "id": "merge-sort",
+      "why": "Compaction is the merge step of merge sort applied to sorted runs on disk."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "b-tree",
+      "difference": "A B-tree finds the key's page and updates it in place; an LSM tree writes a new version elsewhere and reconciles versions later by merging."
+    },
+    {
+      "id": "append-only-log",
+      "difference": "An append-only log keeps records in arrival order; an LSM tree keeps them sorted by key in runs and discards superseded versions."
+    }
+  ]
+}

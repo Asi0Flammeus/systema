@@ -1,0 +1,105 @@
+{
+  "id": "adapter",
+  "name": "Adapter",
+  "aliases": [
+    "wrapper (adapter sense)",
+    "translator"
+  ],
+  "family": "structural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "structural"
+  ],
+  "definition": "A class that converts the interface of an existing class (the Adaptee) into the interface a client expects (the Target), so that classes with incompatible interfaces can work together. GoF intent: convert the interface of a class into another interface clients expect; Adapter lets classes work together that couldn't otherwise because of incompatible interfaces.",
+  "diagnosis": "It changes the interface and keeps the behaviour: the Adapter implements a Target that differs from the Adaptee's own interface and only translates calls, adding no new responsibility.",
+  "choose_when": "You must plug an existing class you cannot or will not change (a third-party library, legacy code) into code written against a different interface.",
+  "analogies": [
+    {
+      "title": "Travel plug adapter",
+      "text": "The wall socket is the Target interface, your laptop plug is the Adaptee, and the adapter is the Adapter: it changes the pin shape and passes the same current through untouched.",
+      "breaks": "A plug adapter cannot convert voltage; a software adapter may convert units or data formats as part of the translation."
+    },
+    {
+      "title": "Interpreter at a meeting",
+      "text": "The client speaks English (Target), the supplier speaks Japanese (Adaptee), and the interpreter (Adapter) turns each sentence into the other language without changing what is being asked.",
+      "breaks": "A human interpreter can negotiate; an adapter only maps one call onto another."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Target: the interface the client is written against.\ninterface Logger {\n  log(message: string): void;\n}\n\n// Adaptee: useful, but its interface does not match.\nclass SyslogWriter {\n  lines: string[] = [];\n  write(severity: number, text: string): void {\n    this.lines.push(`<${severity}>${text}`);\n  }\n}\n\n// Adapter: implements Target by translating to Adaptee.\nclass SyslogAdapter implements Logger {\n  constructor(private readonly adaptee: SyslogWriter) {}\n  log(message: string): void {\n    this.adaptee.write(6, message); // 6 = informational\n  }\n}\n\n// Client: knows only Target.\nfunction greet(logger: Logger, name: string): void {\n  logger.log(`hello ${name}`);\n}\n\nconst writer = new SyslogWriter();\ngreet(new SyslogAdapter(writer), \"ada\");",
+      "check": "if (writer.lines.length !== 1 || writer.lines[0] !== \"<6>hello ada\") {\n  throw new Error(\"adapter did not translate: \" + writer.lines);\n}",
+      "note": "This is the object adapter (composition). A class adapter inherits from the Adaptee instead, which needs multiple inheritance."
+    },
+    {
+      "language": "python",
+      "code": "import io\nfrom typing import Protocol\n\n\nclass Logger(Protocol):  # Target\n    def log(self, message: str) -> None: ...\n\n\nclass SyslogWriter:  # Adaptee\n    def __init__(self) -> None:\n        self.lines: list[str] = []\n\n    def write(self, severity: int, text: str) -> None:\n        self.lines.append(f\"<{severity}>{text}\")\n\n\nclass SyslogAdapter:  # Adapter\n    def __init__(self, adaptee: SyslogWriter) -> None:\n        self.adaptee = adaptee\n\n    def log(self, message: str) -> None:\n        self.adaptee.write(6, message)\n\n\ndef greet(logger: Logger, name: str) -> None:  # Client\n    logger.log(f\"hello {name}\")\n\n\n# Standard library adapter: a byte stream presented as a text stream.\ntext = io.TextIOWrapper(io.BytesIO(\"caf\\u00e9\".encode()), encoding=\"utf-8\")",
+      "check": "w = SyslogWriter()\ngreet(SyslogAdapter(w), \"ada\")\nassert w.lines == [\"<6>hello ada\"]\nassert text.read() == \"caf\\u00e9\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.io.InputStreamReader adapts a byte InputStream to the character Reader interface; java.util.Arrays.asList presents an array through the List interface."
+    },
+    {
+      "system": "Python",
+      "where": "io.TextIOWrapper adapts a binary buffered stream to the text I/O interface (str in, str out, with an encoding)."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.Collections.enumeration adapts a Collection to the legacy Enumeration interface expected by older APIs."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "interface",
+      "role": "The Target the client depends on, which the Adapter implements."
+    },
+    {
+      "term": "object composition",
+      "role": "The Adapter holds a reference to the Adaptee and forwards translated calls to it."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "The Adaptee is reused unchanged, so third-party or legacy code needs no edit and no fork.",
+    "Translation lives in one class, so a change in the Adaptee's interface is absorbed in one place.",
+    "Several Adaptees can be made to satisfy one Target, letting the client switch suppliers without change."
+  ],
+  "disadvantages": [
+    "Every call pays one extra indirection and possibly a data conversion (for example copying bytes into strings).",
+    "Semantic mismatches (different error models, units, blocking behaviour) cannot always be hidden by a method mapping and leak to the client.",
+    "Adapting a wide interface means writing and maintaining one forwarding method per Target method."
+  ],
+  "often_used_with": [
+    {
+      "id": "dependency-injection",
+      "why": "The Adapter is the object injected behind the port the client declares, so the Adaptee never appears in client code."
+    },
+    {
+      "id": "repository",
+      "why": "A repository is often an adapter from a domain-facing collection interface onto a database driver."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "facade",
+      "difference": "An adapter makes one existing interface match another interface that already exists; a facade invents a new, simpler interface over a whole subsystem."
+    },
+    {
+      "id": "decorator",
+      "difference": "A decorator keeps the same interface and adds behaviour; an adapter changes the interface and adds none."
+    },
+    {
+      "id": "proxy",
+      "difference": "A proxy exposes exactly the interface of its subject to control access to it; an adapter exposes a different interface than the object it wraps."
+    },
+    {
+      "id": "bridge",
+      "difference": "An adapter is applied after the fact to make unrelated classes fit; a bridge is designed up front to let an abstraction and its implementation vary independently."
+    }
+  ]
+}

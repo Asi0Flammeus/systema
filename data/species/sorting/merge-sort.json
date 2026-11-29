@@ -1,0 +1,114 @@
+{
+  "id": "merge-sort",
+  "name": "Merge sort",
+  "aliases": [
+    "mergesort",
+    "top-down merge sort",
+    "bottom-up merge sort"
+  ],
+  "family": "sorting",
+  "level": "algorithm",
+  "tags": [
+    "sorting"
+  ],
+  "definition": "A divide-and-conquer comparison sort that splits the sequence into halves, sorts each half recursively (or merges ever longer runs bottom-up), and merges two sorted sequences by repeatedly taking the smaller head. Taking from the left half on ties makes it stable.",
+  "diagnosis": "All the ordering work happens in the merge of two already sorted sequences, which needs O(n) extra space for arrays; the split is trivial. That gives a guaranteed O(n log n) whatever the input.",
+  "choose_when": "You need a stable sort with a worst-case O(n log n) bound, or the data is a linked list or lives on disk and can only be read sequentially.",
+  "analogies": [
+    {
+      "title": "Merging two sorted decks",
+      "text": "Two face-up piles of sorted exam papers: you compare the two top sheets, move the smaller to the output pile, and repeat. Neither pile is ever searched, only its top sheet is read.",
+      "breaks": "Paper piles merge in place on a desk; merging two halves of an array needs a second array of the same size."
+    },
+    {
+      "title": "Knockout sorting by teams",
+      "text": "A class is split into pairs, each pair lines up by height, then lined-up pairs merge into lines of four, then eight, until one line remains.",
+      "breaks": "Children can shuffle past each other; the algorithm only ever compares the heads of the two lines being merged."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function mergeSort(a: number[]): number[] {\n  if (a.length <= 1) return a;\n  const mid = a.length >> 1;\n  return merge(mergeSort(a.slice(0, mid)), mergeSort(a.slice(mid)));\n}\n\nfunction merge(left: number[], right: number[]): number[] {\n  const out: number[] = [];\n  let i = 0;\n  let j = 0;\n  while (i < left.length && j < right.length) {\n    // <= takes the left element on ties: stable\n    out.push(left[i] <= right[j] ? left[i++] : right[j++]);\n  }\n  while (i < left.length) out.push(left[i++]);\n  while (j < right.length) out.push(right[j++]);\n  return out;\n}\n\nconst sorted = mergeSort([38, 27, 43, 3, 9, 82, 10]);\n// [3, 9, 10, 27, 38, 43, 82]",
+      "check": "const rng = ((s: number) => () => {\n  s = (s + 0x6d2b79f5) | 0;\n  let t = Math.imul(s ^ (s >>> 15), 1 | s);\n  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n})(7);\nconst rand = (n: number) => Array.from({ length: n }, () => Math.floor(rng() * 50));\n\n  if (sorted.join() !== '3,9,10,27,38,43,82') throw new Error('order');\n  for (let n = 0; n < 60; n++) {\n    const a = rand(n);\n    const want = [...a].sort((x, y) => x - y).join();\n    if (mergeSort(a).join() !== want) throw new Error('random ' + n);\n  }\n  if (merge([1, 4], [2, 3, 5]).join() !== '1,2,3,4,5') throw new Error('merge');",
+      "note": "Top-down form; a bottom-up form merges runs of width 1, 2, 4 and so on without recursion."
+    },
+    {
+      "language": "python",
+      "code": "import heapq\n\n\ndef merge_sort(a: list) -> list:\n    if len(a) <= 1:\n        return a\n    mid = len(a) // 2\n    left, right = merge_sort(a[:mid]), merge_sort(a[mid:])\n    out = []\n    i = j = 0\n    while i < len(left) and j < len(right):\n        if left[i] <= right[j]:\n            out.append(left[i])\n            i += 1\n        else:\n            out.append(right[j])\n            j += 1\n    return out + left[i:] + right[j:]\n\n\n# The standard library ships the merge step as a lazy k-way merge.\nmerged = list(heapq.merge([1, 4, 9], [2, 3, 10], [5]))",
+      "check": "import random as _r\n_g = _r.Random(7)\ndef _rand(n): return [_g.randrange(50) for _ in range(n)]\nassert merged == [1, 2, 3, 4, 5, 9, 10]\nfor n in range(60):\n    a = _rand(n)\n    assert merge_sort(a) == sorted(a)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "GCC libstdc++",
+      "where": "std::stable_sort is a merge sort that uses a temporary buffer (__merge_adaptive) and falls back to an in-place merge (__inplace_stable_sort) when no buffer can be allocated."
+    },
+    {
+      "system": "GNU coreutils",
+      "where": "sort(1) sorts chunks that fit in memory, writes them to temporary files and merges the files: an external merge sort."
+    },
+    {
+      "system": "PostgreSQL",
+      "where": "src/backend/utils/sort/tuplesort.c switches to an external sort that writes sorted runs to tapes and merges them when work_mem is exceeded."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Holds the input and the O(n) output buffer that each merge writes into."
+    },
+    {
+      "id": "divide-and-conquer",
+      "role": "Split in halves, solve each, combine by merging."
+    },
+    {
+      "term": "comparison",
+      "role": "A total order; taking the left element on ties gives stability."
+    }
+  ],
+  "operations": [
+    {
+      "name": "sort n elements",
+      "time": "O(n log n)",
+      "note": "Best, average and worst case alike for the plain form; about n log2 n comparisons."
+    },
+    {
+      "name": "merge two sorted sequences of total length n",
+      "time": "O(n)",
+      "space": "O(n)"
+    }
+  ],
+  "space": "O(n) extra for arrays; O(log n) stack for linked lists",
+  "advantages": [
+    "Worst case O(n log n), not just average: no input makes it quadratic.",
+    "Stable, so a sort by a second key preserves the order of an earlier sort by the first.",
+    "Reads and writes sequentially, so it works on linked lists without extra memory and on files too large for RAM.",
+    "The two halves are independent, so it parallelises directly."
+  ],
+  "disadvantages": [
+    "O(n) extra memory on arrays; in-place merging exists but is slower and complex.",
+    "Does not adapt in its plain form: already sorted input still costs n log n comparisons.",
+    "Copying to and from the buffer makes it slower than quicksort on random arrays of machine numbers."
+  ],
+  "often_used_with": [
+    {
+      "id": "insertion-sort",
+      "why": "Short subarrays are sorted by insertion before merging to cut recursion overhead."
+    },
+    {
+      "id": "timsort",
+      "why": "Timsort is merge sort over natural runs, with run detection and galloping added."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "quicksort",
+      "difference": "Merge sort splits blindly and does the work when combining; quicksort does the work when splitting (partition) and combining is free."
+    },
+    {
+      "id": "timsort",
+      "difference": "Plain merge sort splits at fixed midpoints; timsort merges the ascending runs it finds in the data, so sorted input costs O(n)."
+    }
+  ]
+}

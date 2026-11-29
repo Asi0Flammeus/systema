@@ -1,0 +1,118 @@
+{
+  "id": "bit-array",
+  "name": "Bit array",
+  "aliases": [
+    "bitset",
+    "bit vector",
+    "bitmap"
+  ],
+  "family": "contiguous-sequences",
+  "level": "concrete",
+  "definition": "An array of n bits packed into machine words, where bit i lives in word i / w at position i mod w (w the word size). Each element is a single boolean, read or written with a shift and a mask.",
+  "diagnosis": "One bit per element, packed: no element has its own address, and set operations (union, intersection) run w elements at a time with a single bitwise instruction per word.",
+  "choose_when": "You track a yes or no fact for every integer in a dense, known range (allocated pages, seen ids, free blocks) and want the smallest memory and word-parallel set operations.",
+  "analogies": [
+    {
+      "title": "Light switches on a panel",
+      "text": "A panel of 64 switches is one machine word; switch i sits in panel i / 64, at position i mod 64. Flipping many panels at once is like an OR of two whole words.",
+      "breaks": "You can see a whole panel at once; software must still mask out the one switch it wants."
+    },
+    {
+      "title": "Theatre seating chart",
+      "text": "Each seat is a box that is either shaded (sold) or blank. Row and seat number locate the box, and the chart carries no other information about the seat.",
+      "breaks": "A chart can annotate a seat; a bit array has room for exactly one bit per seat, nothing more."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class BitArray {\n  private readonly words: Uint32Array;\n\n  constructor(readonly size: number) {\n    this.words = new Uint32Array(Math.ceil(size / 32));\n  }\n\n  // Bit i lives in word i >>> 5, at position i & 31.\n  get(i: number): boolean {\n    return (this.words[i >>> 5] & (1 << (i & 31))) !== 0;\n  }\n\n  set(i: number): void {\n    this.words[i >>> 5] |= 1 << (i & 31);\n  }\n\n  clear(i: number): void {\n    this.words[i >>> 5] &= ~(1 << (i & 31));\n  }\n\n  // Union handles 32 elements per bitwise operation.\n  or(other: BitArray): void {\n    for (let w = 0; w < this.words.length; w++) {\n      this.words[w] |= other.words[w];\n    }\n  }\n\n  count(): number {\n    let total = 0;\n    for (let w of this.words) {\n      while (w !== 0) {\n        w &= w - 1; // drop the lowest set bit\n        total++;\n      }\n    }\n    return total;\n  }\n}",
+      "check": "const b = new BitArray(100);\nfor (const i of [0, 31, 32, 99]) b.set(i);\nif (!b.get(31) || !b.get(32) || !b.get(99) || b.get(1)) {\n  throw new Error('get/set');\n}\nb.clear(31);\nif (b.get(31) || b.count() !== 3) throw new Error('clear/count');\nconst c = new BitArray(100);\nc.set(5);\nc.set(0);\nb.or(c);\nif (b.count() !== 4 || !b.get(5)) throw new Error('or');\nconst full = new BitArray(32);\nfor (let i = 0; i < 32; i++) full.set(i);\nif (full.count() !== 32) throw new Error('high bit popcount');"
+    },
+    {
+      "language": "python",
+      "code": "class BitArray:\n    def __init__(self, size: int) -> None:\n        self.size = size\n        self.data = bytearray((size + 7) // 8)\n\n    # Bit i lives in byte i >> 3, at position i & 7.\n    def get(self, i: int) -> bool:\n        return (self.data[i >> 3] >> (i & 7)) & 1 == 1\n\n    def set(self, i: int) -> None:\n        self.data[i >> 3] |= 1 << (i & 7)\n\n    def clear(self, i: int) -> None:\n        self.data[i >> 3] &= ~(1 << (i & 7)) & 0xFF\n\n    def count(self) -> int:\n        return sum(bin(byte).count(\"1\") for byte in self.data)\n\n\n# A Python int is also a bit array, of unbounded width.\nflags = 0\nflags |= 1 << 5\nflags |= 1 << 40\nhas_40 = (flags & (1 << 40)) != 0",
+      "check": "b = BitArray(20)\nfor i in (0, 7, 8, 19):\n    b.set(i)\nassert b.get(7) and b.get(8) and b.get(19) and not b.get(1)\nb.clear(7)\nassert not b.get(7) and b.count() == 3\nassert len(b.data) == 3\nassert has_40 and bin(flags).count(\"1\") == 2"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.util.BitSet stores bits in a long[] words array and grows it on demand."
+    },
+    {
+      "system": "C++",
+      "where": "std::bitset<N> is a fixed-size bit array; std::vector<bool> is a packed, resizable specialization."
+    },
+    {
+      "system": "Linux kernel",
+      "where": "include/linux/bitmap.h and set_bit, clear_bit, test_bit operate on unsigned long arrays, for example CPU masks (cpumask_t)."
+    },
+    {
+      "system": "Redis",
+      "where": "SETBIT, GETBIT and BITCOUNT treat a string value as a bit array."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "An array of machine words holds the packed bits."
+    },
+    {
+      "id": "bit",
+      "role": "Each element is a single bit; shift and mask select it inside its word."
+    }
+  ],
+  "operations": [
+    {
+      "name": "test, set or clear bit i",
+      "time": "O(1)"
+    },
+    {
+      "name": "union, intersection, difference",
+      "time": "O(n / w)",
+      "note": "w bits per word, often 64; SIMD widens it further."
+    },
+    {
+      "name": "count set bits (popcount)",
+      "time": "O(n / w)",
+      "note": "With a hardware popcount instruction per word."
+    },
+    {
+      "name": "find next set bit",
+      "time": "O(n / w)",
+      "note": "Skips zero words, then counts trailing zeros."
+    }
+  ],
+  "space": "n / 8 bytes, rounded up to a whole word",
+  "advantages": [
+    "8 times smaller than a bool array and 64 times smaller than an array of 64-bit flags.",
+    "Union and intersection process 64 elements per instruction.",
+    "Membership test is a shift, a mask and one memory read."
+  ],
+  "disadvantages": [
+    "Space is proportional to the size of the universe, not the number of members: a set of 3 ids under 10^9 still takes 125 MB.",
+    "A single bit has no address, so it cannot be referenced or handed out like an element of a normal array.",
+    "Concurrent writes to different bits of one word race unless atomic operations are used."
+  ],
+  "often_used_with": [
+    {
+      "id": "bloom-filter",
+      "why": "A Bloom filter is a bit array plus k hash functions that each set or test one bit."
+    },
+    {
+      "id": "set",
+      "why": "A bit array implements a set over a dense range of small integers."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "bloom-filter",
+      "difference": "A bit array maps each element to its own bit and answers exactly; a Bloom filter hashes elements onto shared bits and can report false positives."
+    },
+    {
+      "id": "set",
+      "difference": "Set is the contract (insert, contains, remove); a bit array is one representation of it, valid only when elements are small integers."
+    }
+  ]
+}

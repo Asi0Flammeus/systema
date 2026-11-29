@@ -1,0 +1,116 @@
+{
+  "id": "two-pointers",
+  "name": "Two pointers",
+  "aliases": [
+    "two-pointer technique",
+    "read and write cursors"
+  ],
+  "family": "scanning-techniques",
+  "level": "pattern",
+  "tags": [
+    "technique",
+    "scanning"
+  ],
+  "definition": "Scans a sequence with two indices that each move only forward (or toward each other from the two ends), where a comparison at the current pair decides which index advances. Because neither index ever moves back, the scan ends after at most n moves of each.",
+  "diagnosis": "Two monotone cursors replace a nested loop: a property of the data (sortedness, or a write position that never overtakes the read position) guarantees that the pairs skipped can never be the answer, turning O(n^2) pair checks into O(n).",
+  "choose_when": "The data is sorted and you look for a pair meeting a condition, you merge or intersect two sorted sequences, or you filter or deduplicate an array in place.",
+  "analogies": [
+    {
+      "title": "Two people pairing socks by size",
+      "text": "Sorted socks lie in a row; one person starts at the small end, the other at the large end. If a pair is too big together the large-end person steps in, if too small the small-end person steps in, until they find a match or meet.",
+      "breaks": "People can glance across the whole row; each cursor reads only the element under it."
+    },
+    {
+      "title": "Zipping two sorted queues",
+      "text": "At a merge of two orderly queues, an usher looks only at the two front people and lets the shorter one through. No one in either queue is looked at twice.",
+      "breaks": "Queues shrink physically; the cursors just move, and the data stays in place."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Opposite ends: indices of two values in a sorted array summing to t.\nfunction pairWithSum(\n  a: readonly number[],\n  t: number,\n): [number, number] | null {\n  let lo = 0;\n  let hi = a.length - 1;\n  while (lo < hi) {\n    const s = a[lo] + a[hi];\n    if (s === t) return [lo, hi];\n    if (s < t) lo++; // a[lo] is too small for every remaining hi\n    else hi--;       // a[hi] is too large for every remaining lo\n  }\n  return null;\n}\n\n// Same direction: read cursor r, write cursor w <= r. In place.\nfunction dedupeSorted(a: number[]): number[] {\n  let w = 0;\n  for (let r = 0; r < a.length; r++) {\n    if (r === 0 || a[r] !== a[w - 1]) a[w++] = a[r];\n  }\n  a.length = w;\n  return a;\n}\n\nconst pair = pairWithSum([1, 3, 4, 6, 8, 11], 10); // [2, 3]: 4 + 6\nconst uniq = dedupeSorted([1, 1, 2, 3, 3, 3, 7]);   // [1, 2, 3, 7]",
+      "check": "if (pair?.join() !== '2,3') throw new Error('pair ' + pair);\nif (pairWithSum([1, 2, 3], 100) !== null) throw new Error('none');\nif (uniq.join() !== '1,2,3,7') throw new Error('dedupe ' + uniq);\nif (dedupeSorted([]).length !== 0) throw new Error('empty');\nfor (let n = 0; n < 20; n++) {\n  const a = Array.from({ length: n }, (_, i) => 3 * i + (i % 2));\n  for (let t = 0; t < 6 * n; t++) {\n    let brute = false;\n    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (a[i] + a[j] === t) brute = true;\n    if ((pairWithSum(a, t) !== null) !== brute) throw new Error('sum ' + n + ' ' + t);\n  }\n}"
+    },
+    {
+      "language": "python",
+      "code": "def pair_with_sum(a: list[int], t: int) -> tuple[int, int] | None:\n    lo, hi = 0, len(a) - 1\n    while lo < hi:\n        s = a[lo] + a[hi]\n        if s == t:\n            return lo, hi\n        if s < t:\n            lo += 1\n        else:\n            hi -= 1\n    return None\n\n\ndef intersect_sorted(a: list[int], b: list[int]) -> list[int]:\n    # One cursor per input; advance the one at the smaller value.\n    i = j = 0\n    out = []\n    while i < len(a) and j < len(b):\n        if a[i] == b[j]:\n            out.append(a[i])\n            i += 1\n            j += 1\n        elif a[i] < b[j]:\n            i += 1\n        else:\n            j += 1\n    return out",
+      "check": "assert pair_with_sum([1, 3, 4, 6, 8, 11], 10) == (2, 3)\nassert pair_with_sum([1, 2, 3], 100) is None\nassert intersect_sorted([1, 2, 4, 5, 9], [2, 3, 5, 9, 10]) == [2, 5, 9]\nassert intersect_sorted([], [1]) == []"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C++",
+      "where": "std::merge, std::set_intersection and std::set_difference in <algorithm> advance one iterator per sorted input range; std::unique and std::remove_if use a read and a write iterator in one range."
+    },
+    {
+      "system": "Databases",
+      "where": "A merge join (PostgreSQL's Merge Join plan node, nodeMergejoin.c) walks two inputs sorted on the join key with one cursor each."
+    },
+    {
+      "system": "GCC libstdc++",
+      "where": "Hoare partition inside std::sort moves one index up from the left and one down from the right and swaps where they stop."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Random access lets both cursors read in O(1); sortedness justifies each skip."
+    },
+    {
+      "term": "index cursor",
+      "role": "An integer position that only moves in one direction."
+    }
+  ],
+  "operations": [
+    {
+      "name": "pair search in a sorted array",
+      "time": "O(n)",
+      "note": "Versus O(n^2) for checking all pairs."
+    },
+    {
+      "name": "merge or intersect sorted inputs of sizes m and n",
+      "time": "O(m + n)"
+    },
+    {
+      "name": "in-place filter or dedupe",
+      "time": "O(n)",
+      "space": "O(1)"
+    }
+  ],
+  "space": "O(1) beyond the input",
+  "advantages": [
+    "Turns many O(n^2) pair problems on sorted data into O(n) with O(1) memory.",
+    "In-place filtering with a write cursor needs no second array and keeps the survivors in order.",
+    "Sequential access only, so it also works on sorted files and streams (merge join)."
+  ],
+  "disadvantages": [
+    "Needs sorted input (or another monotone property); sorting first adds O(n log n).",
+    "Correctness rests on an argument that skipped pairs cannot be answers; getting the advance rule wrong silently misses results.",
+    "Finds one pair per pass in the basic form; counting all pairs with duplicates needs extra bookkeeping."
+  ],
+  "often_used_with": [
+    {
+      "id": "merge-sort",
+      "why": "The merge step is two pointers over two sorted halves."
+    },
+    {
+      "id": "quicksort",
+      "why": "Hoare partition is two pointers moving toward each other."
+    },
+    {
+      "id": "sliding-window",
+      "why": "A variable sliding window is two forward-moving pointers that bound the window."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "sliding-window",
+      "difference": "A sliding window keeps an aggregate of everything between its two ends; two pointers in general compare only the two elements under the cursors."
+    },
+    {
+      "id": "binary-search",
+      "difference": "Binary search jumps to the middle and costs O(log n) per query; two pointers move one step at a time and solve a pair problem in one O(n) pass."
+    }
+  ]
+}

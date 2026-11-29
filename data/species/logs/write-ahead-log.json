@@ -1,0 +1,122 @@
+{
+  "id": "write-ahead-log",
+  "name": "Write-ahead log",
+  "aliases": [
+    "WAL",
+    "redo log",
+    "journal"
+  ],
+  "family": "logs",
+  "level": "concrete",
+  "tags": [
+    "append-only"
+  ],
+  "definition": "An append-only log in which a storage engine records each change, and forces it to durable storage, before applying the change to its main data structure. After a crash the engine reloads the last checkpoint and replays the log from there, so every committed change survives; records older than the checkpoint are then discarded.",
+  "diagnosis": "The rule 'log record durable before the data page changes' is what defines it: the log is the source of truth only for changes since the last checkpoint, and it is truncated once they are in the main structure. A log kept forever as the system of record is event sourcing, not a WAL.",
+  "choose_when": "A structure that is updated in place (B-tree pages, an in-memory table) must survive a crash without losing committed writes or being left half-updated.",
+  "analogies": [
+    {
+      "title": "Cashier's carbon copy",
+      "text": "Before handing over goods, the cashier writes the sale on a carbon-copy pad. If the till's display dies, the day is reconstructed from the last counted float plus the copies written since.",
+      "breaks": "Pad copies are kept for accounting; WAL records before the checkpoint are deleted because the main structure already reflects them."
+    },
+    {
+      "title": "Surgeon's checklist read aloud",
+      "text": "Each step is announced and noted before it is done, so if the surgeon is replaced mid-operation the next one reads the notes and knows exactly which steps happened.",
+      "breaks": "A half-done surgical step cannot be repeated safely; WAL replay relies on redo being repeatable, usually by checking each page's last applied LSN."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function fnv1a(s: string, seed = 0): number {\n  let h = (2166136261 ^ seed) >>> 0;\n  for (let i = 0; i < s.length; i++) {\n    h ^= s.charCodeAt(i);\n    h = Math.imul(h, 16777619) >>> 0;\n  }\n  return h;\n}\n\n// What survives a crash: the log and the last checkpoint.\nclass Disk {\n  log: string[] = [];\n  snapshot: [string, string][] = [];\n}\n\nclass Store {\n  private data: Map<string, string>;\n  constructor(private disk: Disk) {\n    // Recovery: checkpoint, then redo every intact log record.\n    this.data = new Map(disk.snapshot);\n    for (const line of disk.log) {\n      const cut = line.lastIndexOf(\"|\");\n      const body = line.slice(0, cut);\n      if (cut < 0 || fnv1a(body) !== Number(line.slice(cut + 1))) break;\n      const [key, value] = JSON.parse(body) as [string, string];\n      this.data.set(key, value);\n    }\n  }\n  put(key: string, value: string): void {\n    const body = JSON.stringify([key, value]);\n    this.disk.log.push(body + \"|\" + fnv1a(body)); // 1. log (and fsync)\n    this.data.set(key, value); // 2. then apply\n  }\n  get(key: string): string | undefined {\n    return this.data.get(key);\n  }\n  checkpoint(): void {\n    this.disk.snapshot = [...this.data];\n    this.disk.log = []; // everything logged is now in the snapshot\n  }\n}",
+      "check": "const disk = new Disk();\nconst s1 = new Store(disk);\ns1.put(\"a\", \"1\");\ns1.put(\"b\", \"2\");\ns1.checkpoint();\ns1.put(\"a\", \"3\");\ndisk.log.push('[\"b\",\"torn wri'); // crash mid-append\nconst s2 = new Store(disk);\nif (s2.get(\"a\") !== \"3\" || s2.get(\"b\") !== \"2\") throw new Error(\"redo\");\ndisk.log.push(JSON.stringify([\"c\", \"9\"]) + \"|0\"); // bad checksum\nif (new Store(disk).get(\"c\") !== undefined) throw new Error(\"checksum\");",
+      "note": "Real engines use CRC32C checksums, log sequence numbers, and group commit to share one fsync among many transactions."
+    },
+    {
+      "language": "python",
+      "code": "import json\nimport zlib\n\n\nclass Disk:  # what survives a crash\n    def __init__(self) -> None:\n        self.log: list[bytes] = []\n        self.snapshot: dict[str, str] = {}\n\n\nclass Store:\n    def __init__(self, disk: Disk) -> None:\n        self.disk = disk\n        self.data = dict(disk.snapshot)\n        for record in disk.log:  # redo from the checkpoint\n            body, _, crc = record.rpartition(b\"|\")\n            if not crc.isdigit() or zlib.crc32(body) != int(crc):\n                break  # torn tail: the write never completed\n            key, value = json.loads(body)\n            self.data[key] = value\n\n    def put(self, key: str, value: str) -> None:\n        body = json.dumps([key, value]).encode()\n        crc = str(zlib.crc32(body)).encode()\n        self.disk.log.append(body + b\"|\" + crc)  # 1. log, fsync\n        self.data[key] = value  # 2. apply\n\n    def checkpoint(self) -> None:\n        self.disk.snapshot = dict(self.data)\n        self.disk.log.clear()",
+      "check": "disk = Disk()\ns = Store(disk)\ns.put(\"a\", \"1\")\ns.checkpoint()\ns.put(\"a\", \"2\")\ns.put(\"b\", \"x\")\ndisk.log.append(b'[\"c\", \"half')  # crash during the append\nr = Store(disk)\nassert r.data == {\"a\": \"2\", \"b\": \"x\"}, r.data\nassert disk.snapshot == {\"a\": \"1\"}"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "PostgreSQL",
+      "where": "WAL in the pg_wal directory, 16 MB segment files addressed by LSN; a checkpoint flushes dirty pages, and replicas stream the same WAL."
+    },
+    {
+      "system": "SQLite",
+      "where": "journal_mode=WAL appends changed pages to the database-wal file; a checkpoint copies them back into the database file."
+    },
+    {
+      "system": "MySQL InnoDB",
+      "where": "The redo log (files in #innodb_redo since 8.0.30, ib_logfile0 and ib_logfile1 before) records page changes before dirty pages are flushed."
+    },
+    {
+      "system": "Linux ext4",
+      "where": "The jbd2 journal logs metadata (and, with data=journal, data) blocks before writing them in place."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "append-only-log",
+      "role": "The WAL is an append-only log whose records describe changes to another structure."
+    },
+    {
+      "term": "fsync",
+      "role": "Forces each log record to stable storage before the change is acknowledged; group commit shares one fsync among transactions."
+    },
+    {
+      "term": "checksum",
+      "role": "Lets recovery detect a torn last record and stop replay there."
+    }
+  ],
+  "operations": [
+    {
+      "name": "log a change",
+      "time": "O(1)",
+      "note": "Dominated by the fsync latency; group commit amortises it over concurrent writers."
+    },
+    {
+      "name": "recover",
+      "time": "O(r)",
+      "note": "r is the number of records since the last checkpoint, which bounds recovery time."
+    },
+    {
+      "name": "checkpoint",
+      "time": "O(dirty pages)",
+      "note": "Writes the changed state to the main structure, then lets the log be truncated."
+    }
+  ],
+  "space": "O(changes since the last checkpoint)",
+  "advantages": [
+    "A commit costs one sequential append and fsync instead of random writes to every page it touched.",
+    "Crash recovery is deterministic replay from the checkpoint, bounded by the checkpoint interval.",
+    "The same stream of records can be shipped to replicas (PostgreSQL streaming replication) or archived for point-in-time recovery."
+  ],
+  "disadvantages": [
+    "Every change is written twice, once to the log and once to the main structure.",
+    "Recovery time grows with the checkpoint interval, while frequent checkpoints add write bursts.",
+    "Correctness needs storage that honours fsync and atomic or detectable partial writes; a lying disk cache breaks it."
+  ],
+  "often_used_with": [
+    {
+      "id": "b-tree",
+      "why": "Databases update B-tree pages in place and rely on the WAL to make each page change durable and redoable."
+    },
+    {
+      "id": "lsm-tree",
+      "why": "The memtable lives in memory, so every write is first appended to a WAL that is dropped once the memtable is flushed."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "append-only-log",
+      "difference": "An append-only log is the general structure, possibly kept forever; a WAL is one used to protect another structure, and truncated at each checkpoint."
+    },
+    {
+      "id": "event-sourcing",
+      "difference": "Event sourcing keeps domain events forever as the source of truth; a WAL keeps low-level changes only until they reach the main structure."
+    }
+  ]
+}

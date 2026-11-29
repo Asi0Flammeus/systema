@@ -1,0 +1,99 @@
+{
+  "id": "builder",
+  "name": "Builder",
+  "aliases": [],
+  "family": "creational-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "creational"
+  ],
+  "definition": "A pattern in which a Director drives construction through the abstract steps of a Builder interface, each ConcreteBuilder implements those steps to assemble its own Product, and the client takes the finished Product from the ConcreteBuilder. GoF intent: separate the construction of a complex object from its representation so that the same construction process can create different representations. The common fluent variant (chained setters ending in build()) drops the Director and keeps the step-by-step assembly.",
+  "diagnosis": "Construction is spread over several calls on a builder object that holds the partial state, and the product exists for the client only at the end; in the GoF form the same sequence of steps yields different product types.",
+  "choose_when": "A product has many optional parts or must be assembled in steps (an HTTP request, a query, an immutable object with a dozen fields), or one construction algorithm must emit several formats.",
+  "analogies": [
+    {
+      "title": "A sandwich counter",
+      "text": "The customer (Director) calls out the steps, bread, filling, sauce, and the sandwich maker (ConcreteBuilder) assembles them. You get the sandwich (Product) only when you say done.",
+      "breaks": "The sandwich exists while it is being made; a builder may hold only the parts and create the product in build()."
+    },
+    {
+      "title": "One house plan, two contractors",
+      "text": "The same plan (Director) handed to a timber-frame contractor or a concrete contractor (ConcreteBuilders) gives two different houses (Products) built by the same sequence of steps.",
+      "breaks": "A contractor interprets the plan; a ConcreteBuilder implements exactly the steps of the Builder interface and nothing more."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Builder: the abstract construction steps\ninterface ReportBuilder {\n  title(text: string): void;\n  row(label: string, amount: number): void;\n  total(amount: number): void;\n}\n// ConcreteBuilder whose Product is plain text\nclass TextBuilder implements ReportBuilder {\n  private lines: string[] = [];\n  title(text: string): void {\n    this.lines.push(text.toUpperCase());\n  }\n  row(label: string, amount: number): void {\n    this.lines.push(`${label}: ${amount.toFixed(2)}`);\n  }\n  total(amount: number): void {\n    this.lines.push(`TOTAL ${amount.toFixed(2)}`);\n  }\n  getResult(): string {\n    return this.lines.join(\"\\n\");\n  }\n}\n// ConcreteBuilder whose Product is a data record\ntype Sheet = { title: string; rows: [string, number][]; total: number };\nclass SheetBuilder implements ReportBuilder {\n  private sheet: Sheet = { title: \"\", rows: [], total: 0 };\n  title(text: string): void {\n    this.sheet.title = text;\n  }\n  row(label: string, amount: number): void {\n    this.sheet.rows.push([label, amount]);\n  }\n  total(amount: number): void {\n    this.sheet.total = amount;\n  }\n  getResult(): Sheet {\n    return this.sheet;\n  }\n}\n// Director: one construction process, unaware of the Product type.\nfunction writeInvoice(b: ReportBuilder, items: [string, number][]): void {\n  b.title(\"Invoice\");\n  for (const [label, amount] of items) b.row(label, amount);\n  b.total(items.reduce((sum, [, amount]) => sum + amount, 0));\n}",
+      "check": "const items: [string, number][] = [[\"design\", 1200], [\"hosting\", 90.5]];\nconst text = new TextBuilder();\nwriteInvoice(text, items);\nconst expected = \"INVOICE\\ndesign: 1200.00\\nhosting: 90.50\\nTOTAL 1290.50\";\nif (text.getResult() !== expected) throw new Error(text.getResult());\nconst sheet = new SheetBuilder();\nwriteInvoice(sheet, items);\nconst r = sheet.getResult();\nif (r.rows.length !== 2 || r.total !== 1290.5 || r.title !== \"Invoice\") {\n  throw new Error(\"sheet \" + JSON.stringify(r));\n}"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Request:  # Product: immutable once built\n    method: str\n    url: str\n    headers: tuple[tuple[str, str], ...]\n    body: str | None\n\n\nclass RequestBuilder:  # Builder: holds the parts until build()\n    def __init__(self, url: str) -> None:\n        self._url = url\n        self._method = \"GET\"\n        self._headers: list[tuple[str, str]] = []\n        self._body: str | None = None\n\n    def header(self, name: str, value: str) -> \"RequestBuilder\":\n        self._headers.append((name, value))\n        return self\n\n    def post(self, body: str) -> \"RequestBuilder\":\n        self._method, self._body = \"POST\", body\n        return self\n\n    def build(self) -> Request:  # validates the combination once\n        if not self._url.startswith((\"http://\", \"https://\")):\n            raise ValueError(\"absolute http(s) URL required\")\n        return Request(self._method, self._url,\n                       tuple(self._headers), self._body)\n\n\ndef json_post(url: str, payload: str) -> Request:  # Director\n    return (RequestBuilder(url)\n            .header(\"Content-Type\", \"application/json\")\n            .post(payload)\n            .build())",
+      "check": "r = json_post(\"https://api.example.com/items\", '{\"a\": 1}')\nassert r.method == \"POST\" and r.body == '{\"a\": 1}'\nassert r.headers == ((\"Content-Type\", \"application/json\"),)\nassert RequestBuilder(\"http://x.test\").build().method == \"GET\"\ntry:\n    RequestBuilder(\"ftp://x\").build()\n    raise AssertionError(\"invalid URL accepted\")\nexcept ValueError:\n    pass",
+      "note": "The fluent variant: the Builder returns itself from each step, and a small function plays the Director."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.net.http.HttpRequest.newBuilder() returns an HttpRequest.Builder; uri, header and POST calls are chained, and build() returns an immutable HttpRequest."
+    },
+    {
+      "system": "Protocol Buffers",
+      "where": "Generated Java message classes are immutable; Message.newBuilder() returns a Builder whose setters are chained and whose build() produces the message."
+    },
+    {
+      "system": "Rust",
+      "where": "std::process::Command is configured step by step with arg, env and current_dir, then spawn, output or status starts the process."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "term:interface",
+      "role": "The Builder: abstract steps that every ConcreteBuilder implements."
+    },
+    {
+      "term": "term:mutable accumulator",
+      "role": "The ConcreteBuilder's private state, holding the partial product between steps."
+    },
+    {
+      "term": "term:method chaining",
+      "role": "In the fluent variant each step returns the builder, so steps read as one expression."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "The Product can be immutable, since every part is known by the time build() runs.",
+    "Replaces telescoping constructors with many optional parameters by named steps.",
+    "build() can validate the combination of parts once, before any Product exists.",
+    "One Director serves every representation: a new output format is a new ConcreteBuilder."
+  ],
+  "disadvantages": [
+    "One Builder class per Product roughly doubles the code for each complex type.",
+    "A forgotten required step surfaces only at build() at run time, unless the builder is split into staged types.",
+    "The builder is mutable, so reusing one after build() or sharing it across threads can leak parts between products."
+  ],
+  "often_used_with": [
+    {
+      "id": "composite",
+      "why": "GoF: a builder often builds a composite, and a parser acting as Director adds one node per step."
+    },
+    {
+      "id": "record",
+      "why": "Builders are the usual way to construct immutable records that have many optional fields."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "abstract-factory",
+      "difference": "Builder assembles one complex product over several calls and returns it at the end; abstract factory returns each of several matching products immediately, one call each."
+    },
+    {
+      "id": "factory-method",
+      "difference": "A factory method creates a finished object in one overridable call; a builder exposes the construction steps and lets the caller decide which to take."
+    }
+  ]
+}

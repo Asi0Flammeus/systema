@@ -1,0 +1,111 @@
+{
+  "id": "proxy",
+  "name": "Proxy",
+  "aliases": [
+    "surrogate",
+    "stand-in"
+  ],
+  "family": "structural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "structural"
+  ],
+  "definition": "An object that implements the same interface as a real subject, holds or locates that subject, and controls each access to it: deferring its creation (virtual proxy), checking permissions (protection proxy), forwarding across a boundary (remote proxy) or counting references (smart reference). GoF intent: provide a surrogate or placeholder for another object to control access to it.",
+  "diagnosis": "Same interface as one subject, and the proxy, not the client, governs whether, when and how the subject is reached, often owning its creation; the client cannot tell it is not talking to the subject.",
+  "choose_when": "Access to an object must be controlled without changing it or its clients: it is expensive to create, lives in another process, needs permission checks, or must be loaded lazily.",
+  "analogies": [
+    {
+      "title": "Company receptionist",
+      "text": "Visitors ask the receptionist (Proxy) for the director (RealSubject); the receptionist checks the appointment, may say the director is away, and only then connects you, and you speak the same words as you would to the director.",
+      "breaks": "A receptionist can answer questions herself; a proxy that answers beyond its subject's interface is no longer a proxy."
+    },
+    {
+      "title": "Cheque in place of cash",
+      "text": "A cheque stands for the money in an account: the payee treats it as payment, and the bank controls when and whether the real funds move.",
+      "breaks": "A cheque is used once; a proxy is reused for every call."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Subject\ninterface Image {\n  render(): string;\n}\n\n// RealSubject: expensive to create.\nclass HeavyImage implements Image {\n  static loads = 0;\n  constructor(private readonly path: string) {\n    HeavyImage.loads += 1; // stands for disk or network I/O\n  }\n  render(): string {\n    return `pixels of ${this.path}`;\n  }\n}\n\n// Proxy: same interface, controls creation and access.\nclass LazyImage implements Image {\n  private real?: HeavyImage;\n  constructor(\n    private readonly path: string,\n    private readonly allowed: () => boolean,\n  ) {}\n  render(): string {\n    if (!this.allowed()) throw new Error(\"forbidden\");\n    this.real ??= new HeavyImage(this.path);\n    return this.real.render();\n  }\n}\n\nlet loggedIn = false;\nconst gallery: Image[] = [\"a.png\", \"b.png\"].map(\n  (p) => new LazyImage(p, () => loggedIn),\n);",
+      "check": "if (HeavyImage.loads !== 0) throw new Error(\"created too early\");\nlet refused = false;\ntry { gallery[0].render(); } catch { refused = true; }\nif (!refused) throw new Error(\"protection missing\");\nloggedIn = true;\nif (gallery[0].render() !== \"pixels of a.png\") throw new Error(\"render\");\ngallery[0].render();\nif (HeavyImage.loads !== 1) throw new Error(\"loads: \" + HeavyImage.loads);",
+      "note": "One class combines a virtual proxy (lazy creation) and a protection proxy (the allowed check)."
+    },
+    {
+      "language": "python",
+      "code": "import weakref\n\n\nclass Image:  # Subject\n    def render(self) -> str:\n        raise NotImplementedError\n\n\nclass HeavyImage(Image):  # RealSubject\n    loads = 0\n\n    def __init__(self, path: str) -> None:\n        HeavyImage.loads += 1\n        self.path = path\n\n    def render(self) -> str:\n        return f\"pixels of {self.path}\"\n\n\nclass LazyImage(Image):  # Proxy (virtual)\n    def __init__(self, path: str) -> None:\n        self.path = path\n        self._real: HeavyImage | None = None\n\n    def render(self) -> str:\n        if self._real is None:\n            self._real = HeavyImage(self.path)\n        return self._real.render()\n\n\nlazy = LazyImage(\"a.png\")\n# Standard library proxy: forwards to an object without owning it.\nreal = HeavyImage(\"b.png\")\nref = weakref.proxy(real)",
+      "check": "assert HeavyImage.loads == 1\nassert lazy.render() == \"pixels of a.png\" and HeavyImage.loads == 2\nlazy.render()\nassert HeavyImage.loads == 2\nassert ref.render() == \"pixels of b.png\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "JavaScript",
+      "where": "The built-in Proxy (ES2015) wraps a target object with a handler whose traps (get, set, apply) intercept every access; Vue 3 reactivity is built on it."
+    },
+    {
+      "system": "Java",
+      "where": "java.lang.reflect.Proxy creates, at run time, a class implementing given interfaces that routes every call to an InvocationHandler; Spring AOP and Java RMI stubs use proxies."
+    },
+    {
+      "system": "Hibernate",
+      "where": "Lazy associations are loaded through generated proxy subclasses of the entity that fetch the row on first access to a non-identifier property."
+    },
+    {
+      "system": "Python",
+      "where": "weakref.proxy returns an object that forwards attribute access to the referent without keeping it alive, and raises ReferenceError once it is gone."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "interface",
+      "role": "The Subject contract shared by the proxy and the real subject."
+    },
+    {
+      "term": "object reference",
+      "role": "The proxy holds, or knows how to obtain, the real subject (possibly remote or not yet created)."
+    }
+  ],
+  "operations": [
+    {
+      "name": "forwarded call",
+      "time": "O(1) + subject cost",
+      "note": "The first call of a virtual proxy also pays the subject's creation."
+    }
+  ],
+  "advantages": [
+    "Expensive subjects are created only if and when they are used, which cuts start-up time and memory.",
+    "Access control, caching, logging or remoting is added without editing the subject or its clients.",
+    "Remote proxies make calls across a process or network boundary look like local method calls."
+  ],
+  "disadvantages": [
+    "Hidden latency: a call that looks local may trigger a disk load or a network round trip, and its failure modes (timeouts) surprise the caller.",
+    "Identity checks see the proxy, not the subject: a JavaScript Proxy passes instanceof for its target's class, yet proxy !== target, so Set or Map lookups by identity miss.",
+    "Lazy loading can fail long after construction, far from the code that created the proxy (Hibernate's LazyInitializationException)."
+  ],
+  "often_used_with": [
+    {
+      "id": "cache-aside",
+      "why": "A caching proxy applies cache-aside behind the subject interface so clients never see the cache."
+    },
+    {
+      "id": "factory-method",
+      "why": "A factory returns a proxy instead of the real object, so clients cannot bypass the access control."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "decorator",
+      "difference": "A proxy controls access to one subject and usually manages its lifetime; a decorator adds behaviour to an object the client supplies and is designed to be stacked."
+    },
+    {
+      "id": "adapter",
+      "difference": "A proxy offers exactly its subject's interface; an adapter offers a different interface from the object it wraps."
+    },
+    {
+      "id": "facade",
+      "difference": "A proxy stands in for one object with the same interface; a facade fronts many objects with a new, simpler interface."
+    }
+  ]
+}

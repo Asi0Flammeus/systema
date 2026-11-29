@@ -1,0 +1,116 @@
+{
+  "id": "hyperloglog",
+  "name": "HyperLogLog",
+  "aliases": [
+    "HLL"
+  ],
+  "family": "probabilistic-summaries",
+  "level": "concrete",
+  "tags": [
+    "probabilistic",
+    "streaming"
+  ],
+  "definition": "A cardinality estimator: m = 2^p small registers, where each item's hash picks a register with its first p bits and offers the position of the first 1 bit in the remaining bits, and each register keeps the largest position it was offered. The number of distinct items is estimated from the harmonic mean of 2^register over all registers, with a standard error of about 1.04 / sqrt(m).",
+  "diagnosis": "It records only, per register, the longest run of leading zeros seen, so duplicates change nothing and memory is fixed (m registers of about 6 bits) however many items arrive. It answers 'how many distinct', never 'is x in it'.",
+  "choose_when": "You need the count of distinct items (unique visitors, distinct keys) over a large or distributed stream and a few percent of error is acceptable in exchange for kilobytes of memory and mergeable partial results.",
+  "analogies": [
+    {
+      "title": "Longest losing streak at coin tosses",
+      "text": "Each guest tosses a coin until it lands heads and reports how many tosses it took. Seeing someone need 10 tosses suggests about 2^10 guests tossed; splitting guests into m tables by name and averaging the tables' records makes the guess steady.",
+      "breaks": "Guests who toss twice would still report a single streak only if their tosses were fixed by their name; the hash makes each item's 'streak' deterministic, so duplicates are free."
+    },
+    {
+      "title": "Rarest ticket number in a raffle",
+      "text": "If tickets carry random numbers and the smallest one you have seen is 0.001, about a thousand tickets were probably drawn. HyperLogLog tracks the equivalent of 'how small' for each of m groups.",
+      "breaks": "The raffle version keeps a real number; HyperLogLog keeps only a leading-zero count, a logarithm, which is why each register needs 5 or 6 bits."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function fnv1a(s: string, seed = 0): number {\n  let h = (2166136261 ^ seed) >>> 0;\n  for (let i = 0; i < s.length; i++) {\n    h ^= s.charCodeAt(i);\n    h = Math.imul(h, 16777619) >>> 0;\n  }\n  return h;\n}\n\n// FNV-1a leaves its high bits poorly mixed; finish with murmur3's fmix32.\nfunction hash(s: string): number {\n  let h = fnv1a(s);\n  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);\n  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);\n  return (h ^ (h >>> 16)) >>> 0;\n}\n\nclass HyperLogLog {\n  readonly m: number;\n  private reg: Uint8Array;\n  constructor(private p: number) {\n    this.m = 1 << p;\n    this.reg = new Uint8Array(this.m);\n  }\n\n  add(item: string): void {\n    const h = hash(item);\n    const j = h >>> (32 - this.p); // first p bits pick the register\n    const rest = (h << this.p) >>> 0;\n    const rank = Math.min(Math.clz32(rest) + 1, 33 - this.p);\n    if (rank > this.reg[j]) this.reg[j] = rank;\n  }\n\n  merge(other: HyperLogLog): void {\n    other.reg.forEach((r, j) => (this.reg[j] = Math.max(this.reg[j], r)));\n  }\n\n  count(): number {\n    const sum = this.reg.reduce((s, r) => s + 2 ** -r, 0);\n    const zeros = this.reg.filter((r) => r === 0).length;\n    const alpha = 0.7213 / (1 + 1.079 / this.m);\n    const raw = (alpha * this.m * this.m) / sum;\n    // Small range: linear counting on empty registers is more exact.\n    if (raw <= 2.5 * this.m && zeros > 0) {\n      return this.m * Math.log(this.m / zeros);\n    }\n    return raw;\n  }\n}",
+      "check": "const a = new HyperLogLog(10);\nconst b = new HyperLogLog(10);\nfor (let i = 0; i < 20000; i++) a.add(\"user-\" + i);\nfor (let i = 0; i < 20000; i++) a.add(\"user-\" + (i % 5000));\nfor (let i = 10000; i < 40000; i++) b.add(\"user-\" + i);\nconst near = (x: number, n: number) => Math.abs(x - n) / n < 0.1;\nif (!near(a.count(), 20000)) throw new Error(\"a: \" + a.count());\na.merge(b);\nif (!near(a.count(), 40000)) throw new Error(\"union: \" + a.count());\nconst small = new HyperLogLog(10);\nfor (let i = 0; i < 100; i++) small.add(\"s\" + i);\nif (!near(small.count(), 100)) throw new Error(\"small: \" + small.count());",
+      "note": "FNV-1a is finished with murmur3's fmix32 because the estimate reads the top bits. Large-range correction and HLL++ bias tables are omitted."
+    },
+    {
+      "language": "python",
+      "code": "import math\n\n\ndef fnv1a(data: bytes, seed: int = 0) -> int:\n    h = 0x811C9DC5 ^ seed\n    for b in data:\n        h ^= b\n        h = (h * 0x01000193) & 0xFFFFFFFF\n    return h\n\n\ndef mix(h: int) -> int:\n    # FNV-1a leaves its high bits poorly mixed; murmur3's fmix32 fixes it.\n    h = ((h ^ h >> 16) * 0x85EBCA6B) & 0xFFFFFFFF\n    h = ((h ^ h >> 13) * 0xC2B2AE35) & 0xFFFFFFFF\n    return h ^ h >> 16\n\n\nclass HyperLogLog:\n    def __init__(self, p: int) -> None:\n        self.p, self.m = p, 1 << p\n        self.reg = [0] * self.m\n\n    def add(self, item: str) -> None:\n        h = mix(fnv1a(item.encode()))\n        j = h >> (32 - self.p)\n        rest = h & ((1 << (32 - self.p)) - 1)\n        rank = (32 - self.p) - rest.bit_length() + 1\n        self.reg[j] = max(self.reg[j], rank)\n\n    def merge(self, other: \"HyperLogLog\") -> None:\n        self.reg = [max(a, b) for a, b in zip(self.reg, other.reg)]\n\n    def count(self) -> float:\n        alpha = 0.7213 / (1 + 1.079 / self.m)\n        raw = alpha * self.m**2 / sum(2.0**-r for r in self.reg)\n        zeros = self.reg.count(0)\n        if raw <= 2.5 * self.m and zeros:\n            return self.m * math.log(self.m / zeros)\n        return raw",
+      "check": "a, b = HyperLogLog(10), HyperLogLog(10)\nfor i in range(20000):\n    a.add(f\"user-{i}\")\n    a.add(f\"user-{i % 5000}\")\nfor i in range(10000, 40000):\n    b.add(f\"user-{i}\")\n\n\ndef near(x: float, n: int) -> bool:\n    return abs(x - n) / n < 0.1\n\n\nassert near(a.count(), 20000), a.count()\na.merge(b)\nassert near(a.count(), 40000), a.count()\ns = HyperLogLog(10)\nfor i in range(100):\n    s.add(f\"s{i}\")\nassert near(s.count(), 100), s.count()"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Redis",
+      "where": "PFADD, PFCOUNT and PFMERGE store a HyperLogLog of 16384 six-bit registers in a string of at most 12 KB, with a sparse encoding for small sets; standard error 0.81%."
+    },
+    {
+      "system": "Google BigQuery",
+      "where": "APPROX_COUNT_DISTINCT and the HLL_COUNT.INIT, HLL_COUNT.MERGE and HLL_COUNT.EXTRACT functions use HyperLogLog++."
+    },
+    {
+      "system": "Trino",
+      "where": "approx_distinct() returns a HyperLogLog estimate, and approx_set() returns the HyperLogLog sketch itself for later merge()."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The m registers, one byte each here; packed 6-bit registers in Redis."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "Each register holds a small count: the largest leading-zero rank plus one seen for its bucket."
+    },
+    {
+      "term": "hash function",
+      "role": "Turns each item into uniformly distributed bits; duplicates hash the same, which is what makes the count distinct."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add",
+      "time": "O(1)"
+    },
+    {
+      "name": "count (estimate)",
+      "time": "O(m)",
+      "note": "Implementations cache the sum and recompute only after a register changes."
+    },
+    {
+      "name": "merge two sketches",
+      "time": "O(m)",
+      "note": "Register-wise maximum gives the sketch of the union; both need the same p and hash."
+    }
+  ],
+  "space": "m registers of about 6 bits, for example 16384 registers in 12 KB for 0.81% standard error, whatever the number of items",
+  "advantages": [
+    "Memory is fixed by the precision p, not the cardinality: 12 KB estimates billions of distinct items to within about 1%.",
+    "Duplicates cost nothing and never change the state, so it can be fed raw event streams.",
+    "Merge is a register-wise maximum, so per-shard or per-day sketches combine into the sketch of the union."
+  ],
+  "disadvantages": [
+    "Answers only cardinality: no membership test and no list of items.",
+    "Intersections are only available through inclusion-exclusion, whose error is relative to the union and can swamp a small intersection.",
+    "Raw estimates are biased for small cardinalities and need linear counting or bias correction (HyperLogLog++) below about 2.5m."
+  ],
+  "often_used_with": [
+    {
+      "id": "count-min-sketch",
+      "why": "Together they summarise a stream: HyperLogLog gives how many distinct items, the sketch how often each one occurred."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "bloom-filter",
+      "difference": "A Bloom filter answers 'might x be in the set' and grows with the number of items; HyperLogLog answers 'how many distinct items' in fixed space and cannot test membership."
+    },
+    {
+      "id": "count-min-sketch",
+      "difference": "A count-min sketch estimates the frequency of one item; HyperLogLog estimates the number of distinct items."
+    },
+    {
+      "id": "set",
+      "difference": "A set gives the exact distinct count by storing every element, in O(n) memory; HyperLogLog gives an estimate in O(m) memory without storing any element."
+    }
+  ]
+}

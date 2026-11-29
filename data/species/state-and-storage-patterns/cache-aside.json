@@ -1,0 +1,114 @@
+{
+  "id": "cache-aside",
+  "name": "Cache-aside",
+  "aliases": [
+    "lazy loading cache",
+    "look-aside cache"
+  ],
+  "family": "state-and-storage-patterns",
+  "level": "pattern",
+  "tags": [
+    "caching",
+    "technique",
+    "state"
+  ],
+  "definition": "A caching policy in which the application, not the cache, does all the work: a read checks the cache and, on a miss, loads the value from the backing store and puts it in the cache; a write updates the store and then deletes the cached entry. The cache never talks to the store.",
+  "diagnosis": "Caller-driven and lazy: only values that were read get cached, and a write invalidates the entry rather than updating it. In read-through or write-through caching, the cache itself loads from or writes to the store.",
+  "choose_when": "Reads of the same keys far outnumber writes, a slightly stale value is acceptable for a short time, and the cache (Redis, Memcached) is a separate service with no knowledge of your database.",
+  "analogies": [
+    {
+      "title": "Desk copy of a reference book",
+      "text": "Before walking to the library (store) you check your desk (cache); if the book is not there you fetch it and keep it on the desk. When a new edition comes out you throw your copy away (invalidate) and fetch it next time you need it.",
+      "breaks": "Your desk copy never changes by itself; a cache entry can also expire or be evicted when the desk is full."
+    },
+    {
+      "title": "Fridge and supermarket",
+      "text": "You check the fridge first (cache hit); if it is empty you go to the shop (store) and stock it. The shop never delivers to your fridge on its own.",
+      "breaks": "Food expires visibly; a stale cache entry looks exactly like a fresh one."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "interface Store {\n  load(id: string): Promise<string | undefined>;\n  write(id: string, value: string): Promise<void>;\n}\n\nclass CacheAside {\n  private cache = new Map<string, string>();\n  constructor(private readonly store: Store) {}\n\n  async read(id: string): Promise<string | undefined> {\n    const hit = this.cache.get(id);\n    if (hit !== undefined) return hit;\n    const value = await this.store.load(id); // miss: go to the store\n    if (value !== undefined) this.cache.set(id, value);\n    return value;\n  }\n\n  async update(id: string, value: string): Promise<void> {\n    await this.store.write(id, value); // the store first, then...\n    this.cache.delete(id); // ...invalidate, do not overwrite\n  }\n}",
+      "check": "const rows = new Map([[\"u1\", \"Ann\"]]);\nlet loads = 0;\nconst store: Store = {\n  load: async (id) => { loads++; return rows.get(id); },\n  write: async (id, v) => { rows.set(id, v); },\n};\nconst users = new CacheAside(store);\nawait users.read(\"u1\"); await users.read(\"u1\");\nif (loads !== 1) throw new Error(\"second read must hit: \" + loads);\nawait users.update(\"u1\", \"Anna\");\nif ((await users.read(\"u1\")) !== \"Anna\" || loads !== 2) throw new Error(\"stale\");\nif ((await users.read(\"zz\")) !== undefined) throw new Error(\"phantom\");"
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Callable\n\n\nclass CacheAside:\n    def __init__(self, load: Callable[[str], str | None],\n                 write: Callable[[str, str], None]) -> None:\n        self._load, self._write = load, write\n        self._cache: dict[str, str] = {}\n\n    def read(self, key: str) -> str | None:\n        if key in self._cache:\n            return self._cache[key]\n        value = self._load(key)\n        if value is not None:\n            self._cache[key] = value\n        return value\n\n    def update(self, key: str, value: str) -> None:\n        self._write(key, value)\n        self._cache.pop(key, None)  # invalidate after the write",
+      "check": "db = {\"k\": \"v1\"}\nloads = []\nc = CacheAside(lambda k: loads.append(k) or db.get(k), db.__setitem__)\nassert c.read(\"k\") == \"v1\" and c.read(\"k\") == \"v1\" and loads == [\"k\"]\nc.update(\"k\", \"v2\")\nassert c.read(\"k\") == \"v2\" and loads == [\"k\", \"k\"]\nassert c.read(\"missing\") is None",
+      "note": "A production cache also sets a TTL on each entry, which bounds staleness when an invalidation is lost."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Amazon ElastiCache",
+      "where": "The caching strategies guide calls it lazy loading: read from Redis or Memcached, on a miss query the database and write the result to the cache, usually with a TTL."
+    },
+    {
+      "system": "Facebook memcache",
+      "where": "The NSDI 2013 paper 'Scaling Memcache at Facebook' describes a demand-filled look-aside cache: web servers delete the key after updating the database, and leases curb stale sets."
+    },
+    {
+      "system": "Azure Architecture Center",
+      "where": "The Cache-Aside pattern page describes the same load-on-miss and invalidate-on-write policy."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "map",
+      "role": "The cache itself: key to cached value."
+    },
+    {
+      "id": "lru-cache",
+      "role": "Bounds the cache's memory by evicting the least recently used entries."
+    }
+  ],
+  "operations": [
+    {
+      "name": "read (hit)",
+      "time": "O(1)",
+      "note": "One cache lookup, typically a network round trip to a cache server."
+    },
+    {
+      "name": "read (miss)",
+      "time": "O(1) + store read",
+      "note": "Cache lookup, store query, cache write."
+    },
+    {
+      "name": "update",
+      "time": "store write + O(1)",
+      "note": "Store write, then one cache delete."
+    }
+  ],
+  "advantages": [
+    "The cache holds only data that is actually read, so its memory goes to the hot set.",
+    "A cache outage degrades to slower reads from the store rather than errors.",
+    "Works with any store and any cache, since neither needs to know about the other."
+  ],
+  "disadvantages": [
+    "Every first read of a key, and every read after a write, pays for a miss: store query plus cache write.",
+    "Race: a reader that loaded an old value before a write can put it back after the write's delete, leaving stale data until the TTL.",
+    "A popular key expiring sends every concurrent reader to the store at once (a cache stampede) unless reads are coalesced."
+  ],
+  "often_used_with": [
+    {
+      "id": "lru-cache",
+      "why": "Cache servers evict with LRU or an approximation, so cache-aside decides what enters and LRU what leaves."
+    },
+    {
+      "id": "repository",
+      "why": "A caching repository hides cache-aside behind the same interface as the storage repository."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "memoization",
+      "difference": "Memoization caches the result of a pure function by its arguments and never needs invalidation; cache-aside caches mutable stored data and must invalidate it on every write."
+    },
+    {
+      "id": "lru-cache",
+      "difference": "An LRU cache is a data structure that decides what to evict; cache-aside is a policy for when the application reads into and invalidates a cache."
+    }
+  ]
+}

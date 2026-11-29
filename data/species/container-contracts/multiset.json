@@ -1,0 +1,122 @@
+{
+  "id": "multiset",
+  "name": "Multiset",
+  "aliases": [
+    "bag",
+    "counter"
+  ],
+  "family": "container-contracts",
+  "level": "abstract",
+  "definition": "An abstract collection that, like a set, has no order, but records how many times each element is present. Its operations are add, remove one copy, and count, and combining two multisets has three meanings: sum (add counts), union (maximum of counts) and intersection (minimum).",
+  "diagnosis": "Membership has a multiplicity: adding an element twice leaves it present twice, and removing it once leaves one copy. Order is still not part of the contract, which separates it from a list.",
+  "choose_when": "Duplicates carry meaning and you count them, as in word frequencies, anagram checks, inventories or vote tallies.",
+  "analogies": [
+    {
+      "title": "Shopping basket",
+      "text": "Three apples and one loaf are three apples and one loaf in whatever order they went in; taking out one apple leaves two.",
+      "breaks": "Apples in a basket are distinct objects; a multiset's copies are indistinguishable."
+    },
+    {
+      "title": "Coin purse",
+      "text": "The purse holds four 1-euro coins and two 2-euro coins; only how many of each kind matters, never which coin entered first.",
+      "breaks": "A purse has physical capacity; a multiset count is unbounded."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// A multiset over a map from element to a positive count.\nclass Multiset<T> {\n  private counts = new Map<T, number>();\n  size = 0; // total copies, not distinct elements\n\n  add(x: T, n = 1): void {\n    this.counts.set(x, this.count(x) + n);\n    this.size += n;\n  }\n\n  count(x: T): number {\n    return this.counts.get(x) ?? 0;\n  }\n\n  removeOne(x: T): boolean {\n    const c = this.count(x);\n    if (c === 0) return false;\n    if (c === 1) this.counts.delete(x); // zero means absent\n    else this.counts.set(x, c - 1);\n    this.size--;\n    return true;\n  }\n\n  distinct(): T[] {\n    return [...this.counts.keys()];\n  }\n\n  // Intersection keeps the minimum count of each element.\n  intersect(other: Multiset<T>): Multiset<T> {\n    const out = new Multiset<T>();\n    for (const [x, c] of this.counts) {\n      const m = Math.min(c, other.count(x));\n      if (m > 0) out.add(x, m);\n    }\n    return out;\n  }\n}\n\nconst isAnagram = (a: string, b: string): boolean => {\n  const bag = new Multiset<string>();\n  for (const ch of a) bag.add(ch);\n  for (const ch of b) if (!bag.removeOne(ch)) return false;\n  return bag.size === 0;\n};",
+      "check": "const m = new Multiset<string>();\nfor (const w of ['a', 'b', 'a', 'c', 'a']) m.add(w);\nif (m.count('a') !== 3 || m.size !== 5 || m.distinct().length !== 3) {\n  throw new Error('add/count');\n}\nif (!m.removeOne('c') || m.removeOne('c') || m.distinct().includes('c')) {\n  throw new Error('removeOne');\n}\nconst o = new Multiset<string>();\no.add('a', 2);\no.add('z');\nconst both = m.intersect(o);\nif (both.count('a') !== 2 || both.count('z') !== 0 || both.size !== 2) {\n  throw new Error('intersect');\n}\nif (!isAnagram('listen', 'silent') || isAnagram('aab', 'abb')) {\n  throw new Error('anagram');\n}"
+    },
+    {
+      "language": "python",
+      "code": "from collections import Counter\n\nvotes = Counter([\"red\", \"blue\", \"red\", \"green\", \"red\"])\ntop = votes.most_common(1)  # [(\"red\", 3)]\n\na = Counter(x=3, y=1)\nb = Counter(x=1, y=2, z=1)\ntotal = a + b   # sum of counts:      x=4, y=3, z=1\ncommon = a & b  # minimum of counts:  x=1, y=1\nmerged = a | b  # maximum of counts:  x=3, y=2, z=1\nleft = a - b    # difference, counts <= 0 dropped: x=2\n\n\n# The core: a map from element to a positive count.\ndef add(bag: dict[str, int], x: str, n: int = 1) -> None:\n    bag[x] = bag.get(x, 0) + n\n\n\ndef remove_one(bag: dict[str, int], x: str) -> None:\n    if bag.get(x, 0) == 0:\n        raise KeyError(x)\n    bag[x] -= 1\n    if bag[x] == 0:\n        del bag[x]  # absent and zero must mean the same",
+      "check": "assert top == [(\"red\", 3)]\nassert total == Counter(x=4, y=3, z=1)\nassert common == Counter(x=1, y=1)\nassert merged == Counter(x=3, y=2, z=1)\nassert left == Counter(x=2)\nbag: dict[str, int] = {}\nadd(bag, \"k\")\nadd(bag, \"k\")\nremove_one(bag, \"k\")\nremove_one(bag, \"k\")\nassert bag == {}\ntry:\n    remove_one(bag, \"k\")\nexcept KeyError:\n    pass\nelse:\n    raise AssertionError(\"removed a missing copy\")"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "collections.Counter is a dict subclass from element to count, with + (sum), & (min), | (max) and most_common()."
+    },
+    {
+      "system": "C++",
+      "where": "std::multiset stores every copy as its own node of an ordered tree; std::unordered_multiset is the hashed variant."
+    },
+    {
+      "system": "Guava",
+      "where": "com.google.common.collect.Multiset with HashMultiset, TreeMultiset and ImmutableMultiset; count(e) returns the multiplicity."
+    },
+    {
+      "system": "SQL",
+      "where": "Query results are multisets of rows: duplicates are kept unless DISTINCT is used, UNION ALL adds multiplicities and UNION removes duplicates."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "map",
+      "role": "The usual representation: element to positive count."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "red-black-tree",
+      "role": "Ordered representation that stores each copy as a node, as std::multiset does."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add one or n copies",
+      "time": "O(1) average",
+      "note": "Over a hash map; O(log n) over a tree."
+    },
+    {
+      "name": "remove one copy",
+      "time": "O(1) average"
+    },
+    {
+      "name": "count of an element",
+      "time": "O(1) average"
+    },
+    {
+      "name": "sum, union, intersection",
+      "time": "O(d1 + d2)",
+      "note": "d is the number of distinct elements in each multiset."
+    }
+  ],
+  "space": "O(d) for the count-map representation, d distinct elements; O(n) when each copy is stored",
+  "advantages": [
+    "Counting and duplicate-aware comparison (anagrams, inventories) become single operations.",
+    "The count-map representation stores a million copies of one element in one entry.",
+    "Union, sum and intersection have exact, well-defined meanings for counts."
+  ],
+  "disadvantages": [
+    "Three different 'union-like' operations (sum, max, min) are easy to confuse, and libraries name them differently.",
+    "A count map must delete zero counts, or 'absent' and 'count 0' diverge in equality and iteration (Counter keeps zeros after subtraction by assignment).",
+    "Exact counts of a huge stream need memory per distinct element; a count-min sketch trades exactness for fixed memory."
+  ],
+  "often_used_with": [
+    {
+      "id": "sliding-window",
+      "why": "A window of a string is kept as a multiset of characters, updated by one add and one remove per step."
+    },
+    {
+      "id": "counting-sort",
+      "why": "Counting sort builds the multiset of keys as a count array, then emits each key count times."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "set",
+      "difference": "A set records only presence; a multiset records how many copies are present."
+    },
+    {
+      "id": "map",
+      "difference": "A multiset is usually represented as a map to counts, but its contract (add, remove one copy, min and max union) is about copies, not about arbitrary values."
+    },
+    {
+      "id": "count-min-sketch",
+      "difference": "A multiset counts exactly with memory per distinct element; a count-min sketch overestimates counts within a bound, in fixed memory."
+    }
+  ]
+}

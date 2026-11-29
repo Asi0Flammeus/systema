@@ -1,0 +1,112 @@
+{
+  "id": "greedy",
+  "name": "Greedy algorithm",
+  "aliases": [
+    "greedy method",
+    "greedy strategy"
+  ],
+  "family": "design-strategies",
+  "level": "pattern",
+  "tags": [
+    "technique",
+    "strategy"
+  ],
+  "definition": "A strategy that builds a solution by a sequence of choices, each the best available by one fixed local criterion, and never revisits a choice. It is correct only for problems with the greedy-choice property (some optimal solution contains the greedy choice) and optimal substructure, usually proved by an exchange argument.",
+  "diagnosis": "One candidate is taken per step and choices are irrevocable: no undo and no table of alternatives. Whether the result is optimal depends on the problem and the criterion, not on the code.",
+  "choose_when": "An exchange argument or a matroid structure proves that the locally best choice is always safe (interval scheduling, Huffman codes, minimum spanning trees), or a fast approximate answer is acceptable.",
+  "analogies": [
+    {
+      "title": "A cashier making change",
+      "text": "Hand over the largest coin that does not exceed what is still owed, and repeat. With euro coins this always gives the fewest coins; with coins of 1, 3 and 4 it pays 6 as 4 + 1 + 1 instead of 3 + 3.",
+      "breaks": "The cashier's rule is itself a greedy algorithm, so the analogy shows its failure mode rather than ending at one."
+    },
+    {
+      "title": "Climbing in fog by always stepping uphill",
+      "text": "Each step goes in the steepest upward direction you can feel, with no map and no stepping back. You reach a peak quickly.",
+      "breaks": "On a rugged landscape this ends on a local peak; problems with the greedy-choice property are those where the first peak is provably the highest."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Interval = [start: number, end: number];\n\n// Activity selection: keep the interval that ends first, drop all\n// that overlap it, repeat. Proof: swapping any optimal schedule's\n// first interval for the earliest-ending one keeps it valid.\nfunction maxDisjoint(intervals: Interval[]): Interval[] {\n  const byEnd = [...intervals].sort((a, b) => a[1] - b[1]);\n  const chosen: Interval[] = [];\n  let freeFrom = -Infinity;\n  for (const iv of byEnd) {\n    if (iv[0] >= freeFrom) {\n      chosen.push(iv); // never reconsidered\n      freeFrom = iv[1];\n    }\n  }\n  return chosen;\n}",
+      "check": "const best = (ivs: Interval[]): number => {\n  let top = 0;\n  for (let mask = 0; mask < 1 << ivs.length; mask++) {\n    const pick = ivs.filter((_, i) => mask & (1 << i))\n      .sort((a, b) => a[0] - b[0]);\n    if (pick.every((iv, i) => i === 0 || pick[i - 1][1] <= iv[0])) {\n      top = Math.max(top, pick.length);\n    }\n  }\n  return top;\n};\nfor (let t = 0; t < 40; t++) {\n  const ivs: Interval[] = Array.from({ length: 9 }, () => {\n    const s = Math.floor(Math.random() * 20);\n    return [s, s + 1 + Math.floor(Math.random() * 6)];\n  });\n  if (maxDisjoint(ivs).length !== best(ivs)) throw new Error(\"not optimal\");\n}"
+    },
+    {
+      "language": "python",
+      "code": "def greedy_change(amount: int, coins: list[int]) -> list[int]:\n    out: list[int] = []\n    for coin in sorted(coins, reverse=True):\n        count, amount = divmod(amount, coin)\n        out += [coin] * count\n    return out if amount == 0 else []\n\n\neuro = greedy_change(68, [1, 2, 5, 10, 20, 50])  # optimal here\nodd = greedy_change(6, [1, 3, 4])  # [4, 1, 1], but 3 + 3 is better",
+      "check": "assert euro == [50, 10, 5, 2, 1]\nassert odd == [4, 1, 1]\nassert greedy_change(3, [2]) == []",
+      "note": "The same code is optimal for canonical coin systems such as the euro and suboptimal for others: the greedy-choice property belongs to the input."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "zlib",
+      "where": "build_tree in trees.c constructs the Huffman codes of each DEFLATE block by repeatedly merging the two least frequent nodes taken from a heap."
+    },
+    {
+      "system": "Web browsers",
+      "where": "Default CSS line breaking fills each line with as many words as fit before moving to the next; text-wrap: balance and text-wrap: pretty opt into non-greedy layouts."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "term:selection criterion",
+      "role": "The fixed local rule (earliest end, lightest edge, largest coin) that ranks the candidates."
+    },
+    {
+      "id": "priority-queue",
+      "role": "Yields the best remaining candidate when choices change the candidates, as in Huffman coding."
+    },
+    {
+      "term": "term:sorting",
+      "role": "Orders the candidates once when the criterion does not change during the run."
+    }
+  ],
+  "operations": [
+    {
+      "name": "interval scheduling, n intervals",
+      "time": "O(n log n)",
+      "note": "Dominated by the sort; the selection pass is O(n)."
+    },
+    {
+      "name": "greedy change, k coin values",
+      "time": "O(k log k)",
+      "note": "Sorting the denominations; the output length is extra."
+    }
+  ],
+  "advantages": [
+    "Usually one sort and one linear pass: O(n log n) where exhaustive search is exponential.",
+    "Keeps no table of alternatives, only the solution under construction.",
+    "Works online when candidates arrive already in criterion order."
+  ],
+  "disadvantages": [
+    "Silently suboptimal when the greedy-choice property fails: coins 1, 3, 4 pay 6 with three coins instead of two.",
+    "Correctness needs a separate proof per problem and per criterion; the code gives no hint either way.",
+    "0/1 knapsack by best value per weight is wrong, although the same rule is optimal for fractional knapsack."
+  ],
+  "often_used_with": [
+    {
+      "id": "kruskal",
+      "why": "Kruskal is greedy by lightest edge, proved correct by the cut property."
+    },
+    {
+      "id": "dijkstra",
+      "why": "Dijkstra greedily settles the closest vertex, which is safe only without negative weights."
+    },
+    {
+      "id": "priority-queue",
+      "why": "A heap provides the next best candidate in O(log n) when the candidate set changes."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "dynamic-programming",
+      "difference": "Greedy takes the single locally best choice and never compares alternatives; dynamic programming evaluates every choice at every state and keeps the best, which is why it solves 0/1 knapsack and greedy does not."
+    },
+    {
+      "id": "backtracking",
+      "difference": "Backtracking tries a choice and undoes it when the branch fails; greedy never undoes a choice."
+    }
+  ]
+}

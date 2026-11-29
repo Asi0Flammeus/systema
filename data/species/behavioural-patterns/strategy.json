@@ -1,0 +1,110 @@
+{
+  "id": "strategy",
+  "name": "Strategy",
+  "aliases": [
+    "policy"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern in which a Context delegates one step of its work to a Strategy object chosen by the client, where every ConcreteStrategy implements the same interface with a different algorithm, so the algorithm can be replaced without changing the context. GoF intent: define a family of algorithms, encapsulate each one, and make them interchangeable; Strategy lets the algorithm vary independently from clients that use it.",
+  "diagnosis": "The algorithm is injected from outside and the context neither chooses nor changes it on its own; strategies are interchangeable answers to the same question, not stages of a lifecycle.",
+  "choose_when": "One task has several algorithms (pricing rules, sort orders, compression levels, routing) and the choice is made by configuration or by the caller at run time.",
+  "analogies": [
+    {
+      "title": "Route options in a navigation app",
+      "text": "The trip (Context) is the same; you pick fastest, shortest or no tolls (ConcreteStrategies), and the app computes the route with whichever you picked.",
+      "breaks": "A navigation app may switch routes on its own when traffic changes; a strategy is changed only by its client."
+    },
+    {
+      "title": "Drill bits",
+      "text": "The drill (Context) stays the same and you fit a wood, masonry or metal bit (Strategy) for the material; every bit fits the same chuck (interface)."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Item = { price: number; qty: number };\n\n// Strategy\ninterface Pricing {\n  total(items: Item[]): number;\n}\n\n// ConcreteStrategies\nclass Regular implements Pricing {\n  total(items: Item[]): number {\n    return items.reduce((s, i) => s + i.price * i.qty, 0);\n  }\n}\nclass PercentOff implements Pricing {\n  constructor(private readonly percent: number) {}\n  total(items: Item[]): number {\n    const full = new Regular().total(items);\n    return Math.round(full * (100 - this.percent)) / 100;\n  }\n}\nclass BuyTwoGetOne implements Pricing {\n  total(items: Item[]): number {\n    return items.reduce(\n      (s, i) => s + i.price * (i.qty - Math.floor(i.qty / 3)), 0);\n  }\n}\n\n// Context: uses whatever Strategy the client supplied.\nclass Checkout {\n  constructor(private pricing: Pricing) {}\n  setPricing(pricing: Pricing): void {\n    this.pricing = pricing;\n  }\n  pay(items: Item[]): number {\n    return this.pricing.total(items);\n  }\n}\n\nconst cart: Item[] = [{ price: 10, qty: 3 }, { price: 5, qty: 2 }];\nconst checkout = new Checkout(new Regular());",
+      "check": "if (checkout.pay(cart) !== 40) throw new Error(\"regular\");\ncheckout.setPricing(new PercentOff(25));\nif (checkout.pay(cart) !== 30) throw new Error(\"percent\");\ncheckout.setPricing(new BuyTwoGetOne());\nif (checkout.pay(cart) !== 30) throw new Error(\"3 for 2\");"
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Callable\n\n# With first-class functions a Strategy is just a callable.\nPricing = Callable[[list[tuple[float, int]]], float]\n\n\ndef regular(items: list[tuple[float, int]]) -> float:\n    return sum(price * qty for price, qty in items)\n\n\ndef percent_off(percent: float) -> Pricing:\n    return lambda items: regular(items) * (100 - percent) / 100\n\n\nclass Checkout:  # Context\n    def __init__(self, pricing: Pricing) -> None:\n        self.pricing = pricing\n\n    def pay(self, items: list[tuple[float, int]]) -> float:\n        return self.pricing(items)\n\n\n# Standard library: sorted() takes its comparison strategy as key=.\nwords = sorted([\"pear\", \"Fig\", \"apple\"], key=str.lower)\nby_length = sorted([\"pear\", \"Fig\", \"apple\"], key=len)",
+      "check": "cart = [(10.0, 3), (5.0, 2)]\nassert Checkout(regular).pay(cart) == 40\nassert Checkout(percent_off(25)).pay(cart) == 30\nassert words == [\"apple\", \"Fig\", \"pear\"]\nassert by_length == [\"Fig\", \"pear\", \"apple\"]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.util.Comparator passed to Collections.sort, List.sort or a TreeMap constructor supplies the comparison algorithm."
+    },
+    {
+      "system": "Python",
+      "where": "The key= argument of sorted, list.sort, min and max takes the ordering strategy as a function."
+    },
+    {
+      "system": "Passport.js",
+      "where": "Each authentication method (passport-local, passport-google-oauth20) is a Strategy object registered with passport.use and selected by name in passport.authenticate."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "interface",
+      "role": "The Strategy contract every algorithm implements."
+    },
+    {
+      "term": "first-class function",
+      "role": "In most modern languages a single-method strategy is passed as a function."
+    },
+    {
+      "term": "object composition",
+      "role": "The context holds the strategy as a field instead of inheriting the algorithm."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "Algorithms are swapped at run time without touching the context, and each one is testable alone.",
+    "Replaces a conditional over algorithm kinds with polymorphism, so adding an algorithm is adding a class or function.",
+    "Clients can supply algorithms the context's author never wrote (a custom comparator)."
+  ],
+  "disadvantages": [
+    "Clients must know the strategies exist and how they differ in order to pick one.",
+    "The strategy interface must pass every datum any algorithm might need, so simple strategies receive arguments they ignore.",
+    "For two fixed algorithms that never change, it adds an object and an indirection over a plain if."
+  ],
+  "often_used_with": [
+    {
+      "id": "dependency-injection",
+      "why": "The strategy is usually injected into the context by constructor or configuration."
+    },
+    {
+      "id": "flyweight",
+      "why": "Stateless strategies can be shared by every context instance."
+    },
+    {
+      "id": "factory-method",
+      "why": "A factory maps a configuration value such as fastest or cheapest to the ConcreteStrategy to inject."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "state-pattern",
+      "difference": "A strategy is chosen by the client and stays until the client changes it; a state object is replaced by the states themselves as the context's lifecycle advances."
+    },
+    {
+      "id": "template-method",
+      "difference": "Strategy varies a whole algorithm by composition, chosen at run time per instance; template method varies steps of a fixed skeleton by inheritance, fixed per subclass."
+    },
+    {
+      "id": "command",
+      "difference": "A command is one specific request with its receiver and arguments, run later by an invoker; a strategy is a reusable algorithm the context calls for its own work."
+    },
+    {
+      "id": "bridge",
+      "difference": "A strategy swaps one algorithm inside a context; a bridge separates two whole class hierarchies that are each subclassed independently."
+    }
+  ]
+}

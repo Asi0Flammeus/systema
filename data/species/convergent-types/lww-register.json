@@ -1,0 +1,115 @@
+{
+  "id": "lww-register",
+  "name": "LWW register",
+  "aliases": [
+    "last-writer-wins register",
+    "last-write-wins register"
+  ],
+  "family": "convergent-types",
+  "level": "concrete",
+  "tags": [
+    "crdt",
+    "distributed"
+  ],
+  "definition": "A state-based CRDT holding one value with the timestamp of the write that set it, plus the writing replica's id as a tie-breaker. Merging two replicas keeps the pair with the larger (timestamp, replica id), so all replicas converge on the same value, and of two concurrent writes the one with the later timestamp silently wins.",
+  "diagnosis": "A total order on writes, (timestamp, replica id), decides every conflict, so merge never needs the application and never keeps both values. The price is that a concurrent write is discarded without a trace; a multi-value register keeps both instead.",
+  "choose_when": "A field is overwritten as a whole (a profile name, a setting, a cache entry), losing one of two near-simultaneous writes is acceptable, and replicas must converge without coordination.",
+  "analogies": [
+    {
+      "title": "Notice board with dated notes",
+      "text": "Anyone can pin a note with the date and time written on it; whoever tidies the board keeps only the most recently dated note, and two tidiers working on copies of the board end up with the same one.",
+      "breaks": "People can see both notes before tidying; the register keeps one and the other is gone."
+    },
+    {
+      "title": "Latest postmark wins",
+      "text": "Two letters with conflicting instructions arrive; the office follows the one with the later postmark, and if both have the same postmark, the one from the alphabetically later town.",
+      "breaks": "Postmarks come from one trusted clock; replica clocks drift, so the 'later' write may be the earlier one in real time."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Stamp = { time: number; replica: string };\n\nconst later = (a: Stamp, b: Stamp): boolean =>\n  a.time !== b.time ? a.time > b.time : a.replica > b.replica;\n\nclass LwwRegister<T> {\n  private stamp: Stamp;\n  constructor(\n    readonly replica: string,\n    private value: T,\n    private now: () => number, // injected clock\n  ) {\n    this.stamp = { time: 0, replica: \"\" };\n  }\n\n  get(): T {\n    return this.value;\n  }\n\n  set(value: T): void {\n    // Never stamp below what we have seen, even if our clock lags.\n    const time = Math.max(this.now(), this.stamp.time + 1);\n    this.value = value;\n    this.stamp = { time, replica: this.replica };\n  }\n\n  merge(other: LwwRegister<T>): void {\n    if (later(other.stamp, this.stamp)) {\n      this.value = other.value;\n      this.stamp = other.stamp;\n    }\n  }\n}",
+      "check": "let t = 100;\nconst clock = () => t;\nconst a = new LwwRegister(\"a\", \"\", clock);\nconst b = new LwwRegister(\"b\", \"\", clock);\na.set(\"Ada\");\nt = 105;\nb.set(\"Bea\"); // concurrent with a's write, but later\nb.merge(a);\na.merge(b);\na.merge(b);\nif (a.get() !== \"Bea\" || b.get() !== \"Bea\") throw new Error(\"converge\");\nconst c = new LwwRegister(\"c\", \"\", () => 105);\nc.set(\"Cy\"); // same time as b: replica id breaks the tie\na.merge(c);\nc.merge(b);\nif (a.get() !== \"Cy\" || c.get() !== \"Cy\") throw new Error(\"tie-break\");"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\nfrom typing import Callable, Generic, TypeVar\n\nT = TypeVar(\"T\")\n\n\n@dataclass\nclass LwwRegister(Generic[T]):\n    replica: str\n    value: T\n    now: Callable[[], int]  # injected clock\n    stamp: tuple[int, str] = (0, \"\")\n\n    def set(self, value: T) -> None:\n        time = max(self.now(), self.stamp[0] + 1)\n        self.value, self.stamp = value, (time, self.replica)\n\n    def merge(self, other: \"LwwRegister[T]\") -> None:\n        # Tuples compare by time first, then by replica id.\n        if other.stamp > self.stamp:\n            self.value, self.stamp = other.value, other.stamp",
+      "check": "a = LwwRegister(\"a\", \"\", lambda: 200)\nb = LwwRegister(\"b\", \"\", lambda: 100)  # b's clock lags\na.set(\"from a\")\nb.set(\"from b\")  # later in real time, but stamped earlier\na.merge(b)\nb.merge(a)\nassert a.value == b.value == \"from a\"  # the lost update\nb.set(\"again\")  # b now stamps above what it has seen\na.merge(b)\nassert a.value == \"again\" and a.stamp == (201, \"b\")"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Apache Cassandra",
+      "where": "Each cell stores a write timestamp, and on conflict the cell with the higher timestamp wins; USING TIMESTAMP lets clients set it."
+    },
+    {
+      "system": "Akka Distributed Data",
+      "where": "akka.cluster.ddata.LWWRegister, with a pluggable clock and the node address as tie-breaker."
+    },
+    {
+      "system": "riak_dt",
+      "where": "riak_dt_lwwreg is the register used for register fields inside Riak's map data type."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "unsigned-integer",
+      "role": "The write timestamp, from a physical, logical or hybrid clock."
+    },
+    {
+      "term": "replica id",
+      "role": "Breaks ties between writes with equal timestamps so that every replica picks the same winner."
+    },
+    {
+      "term": "value",
+      "role": "The payload, replaced as a whole by each write; it is never merged field by field."
+    }
+  ],
+  "operations": [
+    {
+      "name": "set",
+      "time": "O(1)"
+    },
+    {
+      "name": "get",
+      "time": "O(1)"
+    },
+    {
+      "name": "merge",
+      "time": "O(1)",
+      "note": "One comparison of (timestamp, replica id) pairs."
+    }
+  ],
+  "space": "O(1) beyond the value: one timestamp and one replica id",
+  "advantages": [
+    "Constant-size metadata, one timestamp and one id, however many replicas exist.",
+    "Merge is a single comparison and is commutative, associative and idempotent, so replicas converge under any delivery order.",
+    "Reads return one value, never a set of conflicting versions for the application to resolve."
+  ],
+  "disadvantages": [
+    "Of two concurrent writes, one is lost without any signal to either writer.",
+    "With physical clocks, a replica whose clock runs ahead wins conflicts it should lose; a lagging one loses writes made later in real time.",
+    "Whole-value replacement: two replicas editing different fields of the same object overwrite each other's change."
+  ],
+  "often_used_with": [
+    {
+      "id": "vector-clock",
+      "why": "Vector clocks can detect that two writes were concurrent, leaving LWW only to break those ties."
+    },
+    {
+      "id": "map",
+      "why": "A CRDT map of LWW registers gives per-field last-writer-wins, so edits to different fields both survive."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "vector-clock",
+      "difference": "A vector clock detects concurrent writes and keeps them apart; an LWW register orders all writes by timestamp and keeps only the winner."
+    },
+    {
+      "id": "g-counter",
+      "difference": "A G-counter merges concurrent increments so that none is lost; an LWW register keeps one write and drops the other."
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "id": "dependency-injection",
+  "name": "Dependency injection",
+  "aliases": [
+    "DI",
+    "inversion of control (as used for DI)"
+  ],
+  "family": "state-and-storage-patterns",
+  "level": "pattern",
+  "tags": [
+    "composition",
+    "testability",
+    "technique",
+    "state"
+  ],
+  "definition": "Supplying an object's collaborators from outside, through constructor parameters, setters or function arguments, instead of having the object construct them or look them up itself. The choice of concrete implementation is made by the code that assembles the program (the composition root), by hand or with a container.",
+  "diagnosis": "The dependent neither names the concrete class it uses nor asks a global registry for it: it declares what it needs and receives it. Asking a registry at run time is a service locator, not injection.",
+  "choose_when": "A component depends on something you will want to replace (a clock, a database, an HTTP client, a payment gateway), in tests or in different deployments.",
+  "analogies": [
+    {
+      "title": "Power tool and batteries",
+      "text": "A drill (the component) takes any battery with the right connector (the interface); the drill never builds its own battery, and the owner (composition root) chooses which one to click in.",
+      "breaks": "Batteries are swapped by hand at any time; injected dependencies are usually fixed when the object is built."
+    },
+    {
+      "title": "Film set props",
+      "text": "An actor (component) uses the prop handed over by the props department (container): a real knife in a still shot, a rubber one in the fight scene (test double), with the same acting.",
+      "breaks": "An actor can notice a rubber knife; a component should not be able to tell a fake from the real dependency."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "interface Clock { now(): Date }\ninterface Mailer { send(to: string, text: string): Promise<void> }\n\nclass ReminderService {\n  // Collaborators come in through the constructor.\n  constructor(\n    private readonly clock: Clock,\n    private readonly mailer: Mailer,\n  ) {}\n\n  async remind(to: string, due: Date): Promise<boolean> {\n    if (this.clock.now() < due) return false;\n    await this.mailer.send(to, \"Payment due \" + due.toISOString());\n    return true;\n  }\n}\n\n// Composition root: the one place that picks implementations.\nconst systemClock: Clock = { now: () => new Date() };\nconst consoleMailer: Mailer = {\n  send: async (to, text) => console.log(\"mail\", to, text),\n};\nconst reminders = new ReminderService(systemClock, consoleMailer);",
+      "check": "const sent: string[] = [];\nconst fakeClock: Clock = { now: () => new Date(\"2026-01-02T00:00:00Z\") };\nconst fakeMailer: Mailer = { send: async (to) => { sent.push(to); } };\nconst svc = new ReminderService(fakeClock, fakeMailer);\nif (!(await svc.remind(\"a@x.org\", new Date(\"2026-01-01T00:00:00Z\"))))\n  throw new Error(\"overdue should mail\");\nif (await svc.remind(\"b@x.org\", new Date(\"2026-02-01T00:00:00Z\")))\n  throw new Error(\"not due yet\");\nif (sent.join() !== \"a@x.org\") throw new Error(\"sent \" + sent);\nif (!(reminders instanceof ReminderService)) throw new Error(\"root\");"
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Callable\nfrom datetime import datetime, timezone\nfrom typing import Protocol\n\n\nclass Mailer(Protocol):\n    def send(self, to: str, text: str) -> None: ...\n\n\nclass ReminderService:\n    def __init__(self, mailer: Mailer,\n                 now: Callable[[], datetime]) -> None:\n        self._mailer = mailer  # injected, never constructed here\n        self._now = now\n\n    def remind(self, to: str, due: datetime) -> bool:\n        if self._now() < due:\n            return False\n        self._mailer.send(to, f\"Payment due {due:%Y-%m-%d}\")\n        return True\n\n\ndef utc_now() -> datetime:\n    return datetime.now(timezone.utc)",
+      "check": "class FakeMailer:\n    def __init__(self):\n        self.sent = []\n    def send(self, to, text):\n        self.sent.append((to, text))\nday = lambda d: datetime(2026, 1, d, tzinfo=timezone.utc)\nm = FakeMailer()\nsvc = ReminderService(m, now=lambda: day(10))\nassert svc.remind(\"a@x.org\", day(5)) is True\nassert svc.remind(\"b@x.org\", day(20)) is False\nassert m.sent == [(\"a@x.org\", \"Payment due 2026-01-05\")], m.sent"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Spring Framework",
+      "where": "The ApplicationContext IoC container creates beans and passes their dependencies through constructors (the recommended style) or @Autowired fields and setters."
+    },
+    {
+      "system": "Angular",
+      "where": "Hierarchical injectors resolve constructor parameters and inject() calls from providers registered on modules, components or the root."
+    },
+    {
+      "system": "ASP.NET Core",
+      "where": "IServiceCollection registers services as singleton, scoped or transient; the framework injects them into controllers and middleware constructors."
+    },
+    {
+      "system": "pytest",
+      "where": "Fixtures are injected into test functions by parameter name, with scopes and teardown managed by the framework."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "interface",
+      "role": "The abstract type the dependent declares, so any conforming implementation can be passed in."
+    },
+    {
+      "term": "constructor parameter",
+      "role": "The usual injection point, making dependencies explicit and the object complete once built."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "Tests replace slow or non-deterministic dependencies (clock, network, randomness) with fakes, without monkey-patching.",
+    "Every dependency of a class is visible in its constructor signature.",
+    "Implementations are chosen in one place, so switching a deployment from one database or provider to another is a one-line change there."
+  ],
+  "disadvantages": [
+    "With a container, wiring errors (a missing or ambiguous binding) surface at start-up or run time instead of at compile time.",
+    "Following which implementation runs means reading the composition root or container configuration, not the call site.",
+    "Long constructor parameter lists appear, often hiding a class with too many responsibilities."
+  ],
+  "often_used_with": [
+    {
+      "id": "repository",
+      "why": "Services receive a repository interface, so storage can be swapped and faked."
+    },
+    {
+      "id": "retry-with-backoff",
+      "why": "Injecting the sleep function and random source makes backoff testable on a fake clock."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "singleton",
+      "difference": "A singleton is reached through a global access point the class controls; with injection the dependent never reaches out, and a container may still choose to share one instance."
+    },
+    {
+      "id": "factory-method",
+      "difference": "A factory decides which class to instantiate; dependency injection decides who hands the instance over, and the dependent never calls the factory."
+    },
+    {
+      "id": "strategy",
+      "difference": "Strategy is the interchangeable algorithm object; dependency injection is the way such an object, or any other collaborator, gets into its user."
+    }
+  ]
+}

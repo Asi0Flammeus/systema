@@ -1,0 +1,111 @@
+{
+  "id": "insertion-sort",
+  "name": "Insertion sort",
+  "aliases": [
+    "straight insertion sort"
+  ],
+  "family": "sorting",
+  "level": "algorithm",
+  "tags": [
+    "sorting"
+  ],
+  "definition": "A comparison sort that grows a sorted prefix one element at a time: it takes the next element and shifts every larger element of the prefix one slot right until the gap is where the element belongs. It sorts in place and is stable.",
+  "diagnosis": "Each step inserts one new element into an already sorted prefix by shifting, so the work done equals the number of inversions in the input: O(n) on sorted input, O(n^2) on reversed input.",
+  "choose_when": "The input is short (a few dozen elements) or already almost sorted, as in the base case of a hybrid sort or a list that receives a few out-of-place appends.",
+  "analogies": [
+    {
+      "title": "Sorting a hand of cards",
+      "text": "You pick up cards one by one; each new card is slid left past every higher card already in your hand until it sits next to a lower one. The hand in your fingers is the sorted prefix, the table pile is the unsorted rest.",
+      "breaks": "With cards you can see the right slot at a glance; the algorithm finds it by comparing with each neighbour in turn."
+    },
+    {
+      "title": "Filing a late folder in a drawer",
+      "text": "The drawer is already in order; to file a new folder you push the folders behind its spot one place back and drop it in the gap.",
+      "breaks": "A drawer slides all the folders in one push; an array moves each element individually, which is the O(n) cost of one insertion."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function insertionSort<T>(a: T[], cmp: (x: T, y: T) => number): T[] {\n  for (let i = 1; i < a.length; i++) {\n    const x = a[i];\n    let j = i - 1;\n    // strict > keeps equal elements in input order (stable)\n    while (j >= 0 && cmp(a[j], x) > 0) {\n      a[j + 1] = a[j];\n      j--;\n    }\n    a[j + 1] = x;\n  }\n  return a;\n}\n\nconst nums = insertionSort([5, 2, 9, 1, 5, 6], (x, y) => x - y);\n// [1, 2, 5, 5, 6, 9]",
+      "check": "const rng = ((s: number) => () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648)(7);\nconst rand = (n: number) => Array.from({ length: n }, () => Math.floor(rng() * 50));\n\n  if (nums.join() !== '1,2,5,5,6,9') throw new Error('order ' + nums);\n  for (let n = 0; n < 40; n++) {\n    const a = rand(n);\n    const want = [...a].sort((x, y) => x - y).join();\n    if (insertionSort(a, (x, y) => x - y).join() !== want) throw new Error('random');\n  }\n  const pairs: [string, number][] = [['a', 2], ['b', 1], ['c', 2], ['d', 1]];\n  const s = insertionSort(pairs, (x, y) => x[1] - y[1]).map((p) => p[0]).join('');\n  if (s !== 'bdac') throw new Error('not stable: ' + s);"
+    },
+    {
+      "language": "python",
+      "code": "import bisect\n\ndef insertion_sort(a: list, key=lambda x: x) -> list:\n    for i in range(1, len(a)):\n        x = a[i]\n        j = i - 1\n        while j >= 0 and key(a[j]) > key(x):\n            a[j + 1] = a[j]\n            j -= 1\n        a[j + 1] = x\n    return a\n\n\n# Binary insertion: bisect finds the slot, the shift stays O(n).\nhand = [2, 4, 7]\nbisect.insort(hand, 5)  # [2, 4, 5, 7]",
+      "check": "import random as _r\n_g = _r.Random(7)\ndef _rand(n): return [_g.randrange(50) for _ in range(n)]\nassert hand == [2, 4, 5, 7]\nfor n in range(40):\n    a = _rand(n)\n    assert insertion_sort(a[:]) == sorted(a)\npairs = [(\"a\", 2), (\"b\", 1), (\"c\", 2), (\"d\", 1)]\nout = insertion_sort(pairs, key=lambda p: p[1])\nassert [p[0] for p in out] == [\"b\", \"d\", \"a\", \"c\"]",
+      "note": "bisect.insort cuts comparisons to O(log n) per element but still shifts O(n) elements."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "GCC libstdc++",
+      "where": "std::sort finishes with __final_insertion_sort over the whole range after introsort has left partitions of at most 16 elements (_S_threshold)."
+    },
+    {
+      "system": "CPython",
+      "where": "list.sort (Objects/listobject.c) extends every natural run shorter than minrun with binary insertion sort before merging."
+    },
+    {
+      "system": "Go",
+      "where": "sort.Sort and slices.Sort (pdqsort) call insertionSort on subslices of 12 elements or fewer."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The elements are shifted one slot at a time inside one contiguous block."
+    },
+    {
+      "term": "comparison",
+      "role": "A total order decides when the shifting stops; strict greater-than keeps the sort stable."
+    }
+  ],
+  "operations": [
+    {
+      "name": "sort n elements",
+      "time": "O(n^2)",
+      "note": "Worst and average case; exactly n - 1 comparisons and no moves on sorted input (O(n))."
+    },
+    {
+      "name": "sort with k inversions",
+      "time": "O(n + k)",
+      "note": "Each shift removes exactly one inversion."
+    }
+  ],
+  "space": "O(1) extra; in place",
+  "advantages": [
+    "Adaptive: runs in O(n + k) where k is the number of inversions, so nearly sorted input is linear.",
+    "Stable and in place with O(1) extra memory and no recursion.",
+    "Fewest instructions per element of any comparison sort, which is why hybrids switch to it below roughly 16 to 32 elements.",
+    "Online: it can sort elements as they arrive, keeping the prefix sorted at every step."
+  ],
+  "disadvantages": [
+    "O(n^2) comparisons and moves on random or reversed input: 1 million random elements need about 2.5 x 10^11 moves.",
+    "Each insertion shifts on average half the prefix, so on linked or large records the moves dominate even when binary search finds the slot."
+  ],
+  "often_used_with": [
+    {
+      "id": "timsort",
+      "why": "Timsort extends short natural runs to minrun length with binary insertion sort."
+    },
+    {
+      "id": "quicksort",
+      "why": "Introsort and pdqsort hand partitions below a small threshold to insertion sort."
+    },
+    {
+      "id": "merge-sort",
+      "why": "Practical merge sorts sort small blocks by insertion before the first merge pass."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "heapsort",
+      "difference": "Selection-style sorts (heapsort, selection sort) pick the next element of the output; insertion sort takes the next element of the input and finds its place in the output."
+    },
+    {
+      "id": "binary-search",
+      "difference": "Binary insertion sort uses binary search to find the slot, which cuts comparisons to O(n log n) but leaves the O(n^2) shifting untouched."
+    }
+  ]
+}

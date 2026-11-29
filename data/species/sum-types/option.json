@@ -1,0 +1,118 @@
+{
+  "id": "option",
+  "name": "Option",
+  "aliases": [
+    "Maybe",
+    "Optional",
+    "option type"
+  ],
+  "family": "sum-types",
+  "level": "concrete",
+  "definition": "The two-alternative tagged union Option<T> = None | Some(T): a value of type T, or the explicit absence of one. It has exactly one more value than T, and the type forces the caller to handle None before reaching the T.",
+  "diagnosis": "Absence is a separate alternative of the type, not a special value of T, so Option<Option<T>> is different from Option<T> (missing versus present-but-empty) and a plain T is guaranteed present. The absent case carries no reason; one that does is a result.",
+  "choose_when": "A lookup, parse or search can legitimately find nothing and the caller must decide what to do then, with no further explanation needed of why nothing was found.",
+  "analogies": [
+    {
+      "title": "Envelope that may be empty",
+      "text": "Every reply comes in an envelope: either it holds a letter (Some) or it is empty (None). You have to open it to find out, and you cannot read the letter without opening it.",
+      "breaks": "An empty envelope can be thrown away unopened; with exhaustive matching the compiler insists you say what happens in the empty case."
+    },
+    {
+      "title": "Seat reservation slot",
+      "text": "A seat on a plan is either booked with a passenger's name or marked free. 'Free' is its own mark, not a passenger named 'nobody', so no real passenger can be mistaken for it.",
+      "breaks": "A seat plan has many seats; Option wraps exactly one value."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Option<T> = { some: true; value: T } | { some: false };\n\nconst none: Option<never> = { some: false };\nconst some = <T>(value: T): Option<T> => ({ some: true, value });\n\nfunction map<T, U>(o: Option<T>, f: (t: T) => U): Option<U> {\n  return o.some ? some(f(o.value)) : none;\n}\nfunction getOr<T>(o: Option<T>, fallback: T): T {\n  return o.some ? o.value : fallback;\n}\nfunction find<T>(xs: T[], ok: (x: T) => boolean): Option<T> {\n  for (const x of xs) if (ok(x)) return some(x);\n  return none;\n}\n\nconst ports = new Map<string, Option<number>>([\n  [\"web\", some(8080)],\n  [\"batch\", none], // known service, no port: not the same as missing\n]);\nfunction lookup(name: string): Option<Option<number>> {\n  const p = ports.get(name);\n  return p === undefined ? none : some(p);\n}\n\nfunction unsafeRead(o: Option<number>): number {\n  // @ts-expect-error: value exists only after checking o.some\n  return o.value;\n}",
+      "check": "if (getOr(map(find([1, 4, 9], (x) => x > 3), (x) => x * 10), 0) !== 40) {\n  throw new Error(\"find/map\");\n}\nif (getOr(find([1, 2], (x) => x > 5), -1) !== -1) throw new Error(\"none\");\nconst a = lookup(\"web\"), b = lookup(\"batch\"), c = lookup(\"db\");\nif (!a.some || !a.value.some || a.value.value !== 8080) throw new Error(\"a\");\nif (!b.some || b.value.some) throw new Error(\"present but empty\");\nif (c.some) throw new Error(\"missing\");\nif (unsafeRead(none) !== undefined) throw new Error(\"erased types\");",
+      "note": "T | undefined is the lighter TypeScript idiom, but it cannot nest: undefined | undefined collapses, which the lookup above needs to keep apart."
+    },
+    {
+      "language": "python",
+      "code": "# Python spells Option[int] as int | None (typing.Optional[int]).\ndef first_even(xs: list[int]) -> int | None:\n    for x in xs:\n        if x % 2 == 0:\n            return x\n    return None\n\n\ndef describe(n: int | None) -> str:\n    match n:\n        case None:\n            return \"none\"\n        case int(value):  # a checker narrows n to int here\n            return f\"some {value}\"\n\n\ndef double_or_zero(n: int | None) -> int:\n    # n * 2 alone is rejected by mypy: None does not support *.\n    return n * 2 if n is not None else 0\n\n\n# The limit: int | None | None is just int | None, so a dict of\n# optional values needs a sentinel or \"in\" to tell missing apart.\nports: dict[str, int | None] = {\"web\": 8080, \"batch\": None}",
+      "check": "assert first_even([1, 3, 4, 6]) == 4 and first_even([1, 3]) is None\nassert describe(first_even([2])) == \"some 2\" and describe(None) == \"none\"\nassert double_or_zero(21) == 42 and double_or_zero(None) == 0\nassert ports.get(\"batch\") is None and ports.get(\"db\") is None\nassert \"batch\" in ports and \"db\" not in ports",
+      "note": "int | None is a nullable type rather than a real Option: it cannot nest, as the last comment shows."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Rust",
+      "where": "std::option::Option<T> with Some and None; Option<&T> and Option<Box<T>> are the size of a pointer because None uses the null bit pattern."
+    },
+    {
+      "system": "Haskell",
+      "where": "data Maybe a = Nothing | Just a in the Prelude, with Functor and Monad instances for chaining."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.Optional<T> (Java 8), intended as a return type; Optional.empty(), of(), map(), orElse()."
+    },
+    {
+      "system": "Swift",
+      "where": "Optional<Wrapped> is an enum with cases none and some(Wrapped); T? is sugar for it and if let unwraps it."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "tagged-union",
+      "role": "Option is the tagged union of two alternatives, None and Some(T)."
+    },
+    {
+      "id": "unit",
+      "role": "The None alternative carries the unit value: no data, only the fact of absence."
+    }
+  ],
+  "operations": [
+    {
+      "name": "construct Some or None",
+      "time": "O(1)"
+    },
+    {
+      "name": "match or unwrap with default",
+      "time": "O(1)"
+    },
+    {
+      "name": "map or and-then (chain)",
+      "time": "O(1) plus the function",
+      "note": "None short-circuits, so a chain stops at the first absence."
+    }
+  ],
+  "space": "Size of T plus a tag, or exactly the size of T when T has a spare bit pattern (a non-null pointer) to encode None",
+  "advantages": [
+    "A plain T is guaranteed present, so null checks are needed only where the type says Option.",
+    "Nests: Option<Option<T>> distinguishes 'key missing' from 'key present with no value', which nullable types cannot.",
+    "map and and-then chain lookups without nested if statements, stopping at the first None."
+  ],
+  "disadvantages": [
+    "None carries no reason, so a failure that needs explaining (which field, why) needs a result instead.",
+    "Boxed implementations (Java Optional) allocate a wrapper object per present value.",
+    "Mixing Option with a language's own null (Java, TypeScript) gives three states, present, None and null, unless null is banned."
+  ],
+  "often_used_with": [
+    {
+      "id": "map",
+      "why": "A map lookup returns Option<V>: the key may be absent."
+    },
+    {
+      "id": "linear-search",
+      "why": "A search returns Some(index) or None instead of the -1 sentinel."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "null",
+      "difference": "null is a value inside every reference type, so any reference may be absent; Option makes absence a separate alternative that only Option-typed values have."
+    },
+    {
+      "id": "result",
+      "difference": "Option's absent case carries nothing; Result's failure case carries an error value that says why."
+    },
+    {
+      "id": "unit",
+      "difference": "unit is the single value carried by None; Option<T> adds that one value to T, so Option<unit> has two values, like a boolean."
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "id": "generator",
+  "name": "Generator",
+  "aliases": [
+    "generator function",
+    "semicoroutine"
+  ],
+  "family": "dataflow-shapes",
+  "level": "pattern",
+  "tags": [
+    "lazy",
+    "coroutine",
+    "dataflow"
+  ],
+  "definition": "A function whose body can suspend at each yield, handing a value to its caller, and later resume at that same point with its local variables intact. Calling it runs nothing: it returns an iterator, and each request for the next value runs the body until the following yield or the end.",
+  "diagnosis": "The consumer drives it (pull), and the producer's position and locals live in a suspended frame rather than in fields you write by hand; control only goes back to the caller that resumed it, which makes it a semicoroutine.",
+  "choose_when": "You need to produce a long, infinite or expensive sequence one value at a time on demand, and the production logic is easiest to write as an ordinary loop.",
+  "analogies": [
+    {
+      "title": "Bookmark in a recipe book",
+      "text": "The cook (generator) works through the recipe until a dish is ready (yield), hands it out, and leaves a bookmark (the suspended frame); asked for the next dish, the cook resumes at the bookmark with the same bowls on the counter (locals).",
+      "breaks": "A cook works ahead while you eat; a generator does nothing between requests."
+    },
+    {
+      "title": "Ticket dispenser",
+      "text": "Pulling a tab (next) makes the machine print exactly one numbered ticket (the yielded value); its counter (local state) is kept inside the machine between pulls.",
+      "breaks": "A dispenser cannot receive anything back; a generator's next(value) or send(value) passes a value in at the suspension point."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function* fibonacci(): Generator<number, never, undefined> {\n  let [a, b] = [0, 1];\n  for (;;) {\n    yield a;\n    [a, b] = [b, a + b];\n  }\n}\n\nfunction* take<T>(n: number, source: Iterable<T>): Generator<T> {\n  if (n <= 0) return;\n  for (const x of source) {\n    yield x;\n    if (--n === 0) return;\n  }\n}\n\nconst first = [...take(7, fibonacci())]; // [0, 1, 1, 2, 3, 5, 8]\n\n// Two-way: the value passed to next() is the result of yield.\nfunction* runningMean(): Generator<number, void, number> {\n  let sum = 0;\n  let count = 0;\n  let x = yield NaN;\n  for (;;) {\n    sum += x;\n    count++;\n    x = yield sum / count;\n  }\n}",
+      "check": "if (first.join() !== \"0,1,1,2,3,5,8\") throw new Error(\"fib \" + first);\nconst m = runningMean();\nm.next(0);\nm.next(4);\nconst r = m.next(8).value;\nif (r !== 6) throw new Error(\"mean \" + r);\nlet ran = false;\nfunction* lazy(): Generator<number> { ran = true; yield 1; }\nconst g = lazy();\nif (ran) throw new Error(\"calling a generator must not run its body\");\ng.next();\nif (!ran) throw new Error(\"next() must run the body\");"
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Generator, Iterator\nfrom itertools import islice\n\n\ndef fibonacci() -> Iterator[int]:\n    a, b = 0, 1\n    while True:\n        yield a\n        a, b = b, a + b\n\n\nfirst = list(islice(fibonacci(), 7))  # [0, 1, 1, 2, 3, 5, 8]\n\n\ndef running_mean() -> Generator[float, float, None]:\n    total, count = 0.0, 0\n    x = yield float(\"nan\")\n    while True:\n        total += x\n        count += 1\n        x = yield total / count\n\n\nmean = running_mean()\nnext(mean)  # run to the first yield\nmean.send(4)\nlatest = mean.send(8)  # 6.0",
+      "check": "assert first == [0, 1, 1, 2, 3, 5, 8], first\nassert latest == 6.0, latest\nran = []\ndef lazy():\n    ran.append(1)\n    yield 1\ng = lazy()\nassert ran == [], \"calling must not run the body\"\nnext(g)\nassert ran == [1]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "PEP 255 (Python 2.2) added yield; PEP 342 added send() and throw(); PEP 380 added yield from, which asyncio's first coroutines were built on."
+    },
+    {
+      "system": "JavaScript",
+      "where": "function* and yield (ES2015) return a Generator object implementing the iterator protocol; next(value) resumes it."
+    },
+    {
+      "system": "C#",
+      "where": "A method using yield return is compiled into a hidden class that implements IEnumerator, with a state field recording where to resume."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "suspended stack frame",
+      "role": "Holds the resume point and the local variables between two calls to next."
+    },
+    {
+      "id": "finite-state-machine",
+      "role": "Compilers that cannot keep frames (C#, regenerator) lower the body into a state machine whose state is the resume point."
+    },
+    {
+      "id": "iterator",
+      "role": "The object returned by a call: the generator is a way of writing one."
+    }
+  ],
+  "operations": [
+    {
+      "name": "next / send",
+      "time": "O(1) overhead",
+      "note": "Plus whatever the body does until the next yield."
+    }
+  ],
+  "advantages": [
+    "Sequence logic is a straight loop with locals, instead of an iterator class whose state must be spelled out in fields.",
+    "Values are produced only when requested, so infinite or very large sequences cost memory for one element at a time.",
+    "Cleanup in a finally block runs when the consumer stops early (return() in JavaScript, close() in Python)."
+  ],
+  "disadvantages": [
+    "Single pass: a generator object cannot be rewound or iterated twice; you must call the function again.",
+    "Errors surface where the value is consumed, not where the generator was created, which moves stack traces away from the cause.",
+    "It can suspend only in its own body: a helper function it calls cannot yield on its behalf (a full coroutine can)."
+  ],
+  "often_used_with": [
+    {
+      "id": "pipeline",
+      "why": "Chained generators form a lazy pipeline that pulls one item through every stage at a time."
+    },
+    {
+      "id": "event-loop",
+      "why": "Async functions are generators driven by an event loop that resumes them when an awaited promise settles."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "iterator",
+      "difference": "Iterator is the protocol (next, done); a generator is one way to implement it, with the state kept implicitly in a suspended function frame."
+    },
+    {
+      "id": "promise",
+      "difference": "A promise delivers one value, pushed when ready; a generator delivers many values, each computed only when the consumer pulls."
+    }
+  ]
+}

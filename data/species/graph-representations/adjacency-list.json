@@ -1,0 +1,134 @@
+{
+  "id": "adjacency-list",
+  "name": "Adjacency list",
+  "aliases": [
+    "adjacency array",
+    "compressed sparse row"
+  ],
+  "family": "graph-representations",
+  "level": "concrete",
+  "definition": "A graph layout that stores, for each vertex, the collection of its neighbours (out-neighbours when directed): typically an array indexed by vertex id whose entries are dynamic arrays of neighbour ids, possibly paired with edge weights. Its static, packed form (compressed sparse row) concatenates all neighbour arrays into one array with an offset per vertex.",
+  "diagnosis": "Neighbours are grouped per vertex: listing the neighbours of v costs O(deg v), but testing whether u-v is an edge costs O(deg u) unless the neighbour collections are hash sets. Storage is O(V + E).",
+  "choose_when": "The graph is sparse (E far below V^2) and the algorithm mostly iterates over neighbours, as BFS, DFS, Dijkstra and topological sort do on road, web or social graphs.",
+  "analogies": [
+    {
+      "title": "Departure boards at airports",
+      "text": "Each airport's departure board lists the destinations it flies to. Planning a route reads one board per airport visited, never the boards of airports you do not pass through.",
+      "breaks": "Finding every airport that flies into Oslo means reading all the boards, as finding in-neighbours does in a directed adjacency list."
+    },
+    {
+      "title": "Contacts in each phone",
+      "text": "Every person's phone holds the list of people they can call. 'Whom can Ana call?' reads one list; 'Can Ana call Ben?' scans Ana's list.",
+      "breaks": "A contact list is kept sorted by name; an adjacency list has no order unless one is imposed, so that scan is linear."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Vertices are 0..n-1; adj[v] holds v's out-neighbours.\nclass AdjacencyList {\n  readonly adj: number[][];\n\n  constructor(n: number) {\n    this.adj = Array.from({ length: n }, () => []);\n  }\n\n  addEdge(u: number, v: number, directed = false): void {\n    this.adj[u].push(v);\n    if (!directed) this.adj[v].push(u);\n  }\n\n  hasEdge(u: number, v: number): boolean {\n    return this.adj[u].includes(v); // O(deg u)\n  }\n\n  // Unweighted shortest distances: touches each list once, O(V + E).\n  distancesFrom(source: number): number[] {\n    const dist = new Array(this.adj.length).fill(-1);\n    dist[source] = 0;\n    const queue = [source];\n    for (let head = 0; head < queue.length; head++) {\n      const v = queue[head];\n      for (const w of this.adj[v]) {\n        if (dist[w] === -1) {\n          dist[w] = dist[v] + 1;\n          queue.push(w);\n        }\n      }\n    }\n    return dist;\n  }\n}",
+      "check": "const g = new AdjacencyList(6);\nfor (const [u, v] of [[0, 1], [1, 2], [2, 3], [0, 4]]) g.addEdge(u, v);\nif (!g.hasEdge(2, 1) || g.hasEdge(0, 3)) throw new Error('hasEdge');\nif (g.distancesFrom(0).join() !== '0,1,2,3,1,-1') throw new Error('bfs ' + g.distancesFrom(0));\nconst d = new AdjacencyList(3);\nd.addEdge(0, 1, true);\nif (d.hasEdge(1, 0)) throw new Error('directed');"
+    },
+    {
+      "language": "python",
+      "code": "from array import array\n\n\ndef to_csr(n: int, edges: list[tuple[int, int]]) -> tuple[array, array]:\n    \"\"\"Packed adjacency list (compressed sparse row) for a directed graph.\n    The out-neighbours of v are targets[offsets[v]:offsets[v + 1]].\"\"\"\n    offsets = array(\"l\", [0] * (n + 1))\n    for u, _ in edges:\n        offsets[u + 1] += 1\n    for v in range(n):\n        offsets[v + 1] += offsets[v]  # prefix sums give the starts\n    targets = array(\"l\", [0] * len(edges))\n    fill = array(\"l\", offsets[:n])\n    for u, v in edges:\n        targets[fill[u]] = v\n        fill[u] += 1\n    return offsets, targets\n\n\ndef neighbours(offsets: array, targets: array, v: int) -> array:\n    return targets[offsets[v]:offsets[v + 1]]",
+      "check": "off, tgt = to_csr(4, [(0, 1), (2, 3), (0, 2), (3, 0), (0, 3)])\nassert list(off) == [0, 3, 3, 4, 5]\nassert sorted(neighbours(off, tgt, 0)) == [1, 2, 3]\nassert list(neighbours(off, tgt, 1)) == []\nassert list(neighbours(off, tgt, 3)) == [0]",
+      "note": "The packed form uses two flat integer arrays, V + 1 offsets and E targets, but cannot gain edges without a rebuild."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Boost Graph Library",
+      "where": "boost::adjacency_list<OutEdgeList, VertexList, Directed> stores per-vertex edge containers chosen by selector (vecS, listS, setS); compressed_sparse_row_graph is the packed form."
+    },
+    {
+      "system": "NetworkX",
+      "where": "Every graph keeps G.adj, a dict mapping each node to a dict of its neighbours and the edge attributes."
+    },
+    {
+      "system": "SciPy",
+      "where": "scipy.sparse.csgraph algorithms (shortest_path, connected_components) take graphs as CSR sparse matrices, the packed adjacency list."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "dynamic-array",
+      "role": "One growable array of neighbour ids per vertex."
+    },
+    {
+      "id": "array",
+      "role": "The outer array indexed by vertex id, and the offsets and targets arrays of the packed form."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "Vertex ids stored as neighbour entries."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add vertex",
+      "time": "O(1)",
+      "note": "Amortized: append an empty neighbour array."
+    },
+    {
+      "name": "add edge",
+      "time": "O(1)",
+      "note": "Amortized: append to one or two arrays."
+    },
+    {
+      "name": "test edge u-v",
+      "time": "O(deg u)",
+      "note": "O(1) average if neighbour collections are hash sets, O(log deg u) if kept sorted."
+    },
+    {
+      "name": "list neighbours of v",
+      "time": "O(deg v)"
+    },
+    {
+      "name": "remove edge",
+      "time": "O(deg u)"
+    },
+    {
+      "name": "iterate all edges",
+      "time": "O(V + E)"
+    }
+  ],
+  "space": "O(V + E)",
+  "advantages": [
+    "Memory proportional to V + E, so graphs with millions of vertices and few edges each fit where a matrix would not.",
+    "Neighbour iteration is a scan of one contiguous array, which gives BFS and DFS their O(V + E) bound.",
+    "The packed form is two flat integer arrays, the layout used by high-performance graph libraries."
+  ],
+  "disadvantages": [
+    "Testing a single edge u-v costs O(deg u), against O(1) for a matrix.",
+    "In-neighbours of a directed graph are not stored; finding them costs O(V + E) unless a reverse list is kept too.",
+    "Removing an edge is O(deg u), and the packed form cannot change without a rebuild."
+  ],
+  "often_used_with": [
+    {
+      "id": "breadth-first-search",
+      "why": "BFS reads each vertex's list once, so it runs in O(V + E) on this layout."
+    },
+    {
+      "id": "depth-first-search",
+      "why": "DFS also reads each list once, in O(V + E)."
+    },
+    {
+      "id": "dijkstra",
+      "why": "With a binary heap, Dijkstra runs in O((V + E) log V) on an adjacency list."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "adjacency-matrix",
+      "difference": "An adjacency list stores only existing edges (O(V + E)) and answers neighbour listing fast; an adjacency matrix stores every pair (O(V^2)) and answers the edge test fast."
+    },
+    {
+      "id": "edge-list",
+      "difference": "An edge list keeps edges as an unindexed sequence of pairs; an adjacency list groups them by source vertex so neighbours are found without scanning all edges."
+    },
+    {
+      "id": "graph",
+      "difference": "A graph is the contract; an adjacency list is one layout that implements it."
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "id": "knuth-morris-pratt",
+  "name": "Knuth-Morris-Pratt",
+  "aliases": [
+    "KMP",
+    "KMP string matching"
+  ],
+  "family": "string-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "string"
+  ],
+  "definition": "Finds every occurrence of a pattern in a text in O(n + m) by precomputing, for each prefix of the pattern, the length of its longest proper prefix that is also a suffix (the failure or prefix function). On a mismatch the pattern shifts by that table instead of moving back in the text.",
+  "diagnosis": "The text pointer never moves backwards: what a partial match revealed about the text is kept in the failure table, so each text character is examined a bounded number of times and the worst case stays linear.",
+  "choose_when": "You need a guaranteed linear worst case for exact single-pattern search, the text is a stream that cannot be re-read, or you need the prefix function itself (periods, borders).",
+  "analogies": [
+    {
+      "title": "Resuming a chant after a slip",
+      "text": "A choir sings 'la la li', and on a wrong note the director does not restart from the beginning; she knows the last 'la' already heard can begin the chant again, and resumes from there.",
+      "breaks": "A director remembers by ear; KMP computes every such resume point before reading the text."
+    },
+    {
+      "title": "Combination lock with a lazy reset",
+      "text": "Dialling a code where a wrong digit does not send you back to zero if the digits entered so far end with the start of the code; you keep those and continue.",
+      "breaks": "Real locks reset fully; the analogy only holds for the self-overlapping part of the code."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// fail[i] = length of the longest proper border of p[0..i]\nfunction failureTable(p: string): number[] {\n  const fail = new Array<number>(p.length).fill(0);\n  for (let i = 1, k = 0; i < p.length; i++) {\n    while (k > 0 && p[i] !== p[k]) k = fail[k - 1];\n    if (p[i] === p[k]) k++;\n    fail[i] = k;\n  }\n  return fail;\n}\n\nfunction kmpSearch(text: string, p: string): number[] {\n  if (p.length === 0) return [];\n  const fail = failureTable(p);\n  const hits: number[] = [];\n  for (let i = 0, k = 0; i < text.length; i++) {\n    while (k > 0 && text[i] !== p[k]) k = fail[k - 1];\n    if (text[i] === p[k]) k++;\n    if (k === p.length) {\n      hits.push(i - k + 1);\n      k = fail[k - 1]; // allow overlapping matches\n    }\n  }\n  return hits;\n}\n\nconst table = failureTable('ababaca'); // [0, 0, 1, 2, 3, 0, 1]\nconst at = kmpSearch('abababa', 'aba');  // [0, 2, 4]",
+      "check": "if (table.join() !== '0,0,1,2,3,0,1') throw new Error('table ' + table);\nif (at.join() !== '0,2,4') throw new Error('hits ' + at);\nconst naive = (t: string, p: string) => {\n  const r: number[] = [];\n  for (let i = 0; i + p.length <= t.length; i++) if (t.startsWith(p, i)) r.push(i);\n  return r;\n};\nlet s = 3;\nconst ch = () => 'ab'[(s = (s * 48271) % 2147483647) % 2];\nfor (let n = 0; n < 60; n++) {\n  const t = Array.from({ length: n }, ch).join('');\n  for (const p of ['a', 'ab', 'aab', 'abab', 'bbb']) {\n    if (kmpSearch(t, p).join() !== naive(t, p).join()) throw new Error(t + ' ' + p);\n  }\n}"
+    },
+    {
+      "language": "python",
+      "code": "def failure_table(p: str) -> list[int]:\n    fail, k = [0] * len(p), 0\n    for i in range(1, len(p)):\n        while k > 0 and p[i] != p[k]:\n            k = fail[k - 1]\n        if p[i] == p[k]:\n            k += 1\n        fail[i] = k\n    return fail\n\n\ndef kmp_search(text: str, p: str) -> list[int]:\n    if not p:\n        return []\n    fail, hits, k = failure_table(p), [], 0\n    for i, c in enumerate(text):\n        while k > 0 and c != p[k]:\n            k = fail[k - 1]\n        if c == p[k]:\n            k += 1\n        if k == len(p):\n            hits.append(i - k + 1)\n            k = fail[k - 1]\n    return hits\n\n\n# Smallest period of a string, straight from the table:\nword = \"abcabcabc\"\nperiod = len(word) - failure_table(word)[-1]  # 3",
+      "check": "import random\nassert failure_table(\"ababaca\") == [0, 0, 1, 2, 3, 0, 1]\nassert kmp_search(\"abababa\", \"aba\") == [0, 2, 4]\nassert period == 3\ng = random.Random(1)\nfor n in range(60):\n    t = \"\".join(g.choice(\"ab\") for _ in range(n))\n    for p in [\"a\", \"ab\", \"aab\", \"abab\", \"bbb\"]:\n        want = [i for i in range(len(t) - len(p) + 1) if t.startswith(p, i)]\n        assert kmp_search(t, p) == want",
+      "note": "Python's str.find does not use KMP; it uses a Boyer-Moore-Horspool and two-way hybrid."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Aho-Corasick matchers",
+      "where": "Aho-Corasick generalises KMP's failure links from one pattern to a trie of many; ClamAV's matcher-ac.c uses it to scan files for virus signatures."
+    },
+    {
+      "system": "glibc",
+      "where": "strstr and memmem (string/str-two-way.h) use the Crochemore-Perrin two-way algorithm, which keeps KMP's linear worst case with O(1) extra space instead of a failure table."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "string",
+      "role": "Pattern and text are read as sequences of characters compared one at a time."
+    },
+    {
+      "id": "array",
+      "role": "The failure table holds one integer per pattern position."
+    },
+    {
+      "id": "dynamic-programming",
+      "role": "Each failure value is computed from the earlier ones."
+    }
+  ],
+  "operations": [
+    {
+      "name": "build failure table",
+      "time": "O(m)",
+      "space": "O(m)"
+    },
+    {
+      "name": "search text of length n",
+      "time": "O(n)",
+      "note": "Worst case; at most 2n character comparisons. Reports overlapping matches too."
+    }
+  ],
+  "space": "O(m) for the failure table",
+  "advantages": [
+    "Linear worst case O(n + m), with no bad inputs, unlike naive search's O(nm).",
+    "Reads the text strictly left to right, once: works on streams with no buffering of the text.",
+    "The failure table answers other questions directly: smallest period, borders, repetitions."
+  ],
+  "disadvantages": [
+    "Never skips text characters, so on natural-language text Boyer-Moore-style algorithms that jump ahead are several times faster.",
+    "Needs O(m) extra memory for the table and a precomputation pass, wasted for a single short search.",
+    "Exact matching only: no wildcards, no errors allowed."
+  ],
+  "often_used_with": [
+    {
+      "id": "trie",
+      "why": "Aho-Corasick adds KMP-style failure links to a trie of patterns to match many patterns in one pass."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "rabin-karp",
+      "difference": "Rabin-Karp compares hashes of windows and is linear only in expectation; KMP compares characters and is linear in the worst case."
+    },
+    {
+      "id": "suffix-array",
+      "difference": "A suffix array indexes the text once for many different patterns; KMP preprocesses the pattern and scans the text for each search."
+    }
+  ]
+}

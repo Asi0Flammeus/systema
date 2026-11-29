@@ -1,0 +1,111 @@
+{
+  "id": "kruskal",
+  "name": "Kruskal's algorithm",
+  "aliases": [
+    "Kruskal"
+  ],
+  "family": "graph-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "graph"
+  ],
+  "definition": "A minimum spanning tree algorithm for an undirected weighted graph: it scans the edges in increasing weight and keeps an edge exactly when its endpoints lie in different components, which a disjoint-set structure tracks. It stops after V - 1 edges, or yields a minimum spanning forest when the graph is disconnected.",
+  "diagnosis": "It grows a forest by global edge order, merging components anywhere in the graph, whereas Prim's algorithm grows one tree out from a start vertex. Each kept edge is safe by the cut property: the lightest edge across a cut belongs to some minimum spanning tree.",
+  "choose_when": "You need the cheapest set of edges connecting every vertex (cabling, pipe networks, single-linkage clustering) and the graph is sparse or already given as a list of edges.",
+  "analogies": [
+    {
+      "title": "Paving roads between villages",
+      "text": "A council lists every possible road by cost and paves them cheapest first, skipping any road whose two villages are already joined by paved roads. Each group of connected villages is one set of the disjoint-set structure.",
+      "breaks": "A council may want a second road for redundancy; a spanning tree has exactly one route between any two villages."
+    },
+    {
+      "title": "Clustering guests at a party",
+      "text": "Repeatedly introduce the two most similar guests who are in different groups, merging their groups. Stopping when k groups remain is single-linkage clustering, which is Kruskal stopped early.",
+      "breaks": "Clustering stops at k groups; Kruskal continues until everything is one tree."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Edge = [u: number, v: number, w: number];\n\nfunction kruskal(n: number, edges: Edge[]): Edge[] {\n  const parent = Array.from({ length: n }, (_, i) => i);\n  const find = (x: number): number => {\n    while (parent[x] !== x) {\n      parent[x] = parent[parent[x]]; // path halving\n      x = parent[x];\n    }\n    return x;\n  };\n  const tree: Edge[] = [];\n  for (const e of [...edges].sort((a, b) => a[2] - b[2])) {\n    const ru = find(e[0]);\n    const rv = find(e[1]);\n    if (ru === rv) continue; // would close a cycle\n    parent[ru] = rv; // merge the two components\n    tree.push(e);\n    if (tree.length === n - 1) break;\n  }\n  return tree;\n}",
+      "check": "const edges: Edge[] = [\n  [0, 1, 7], [0, 3, 5], [1, 2, 8], [1, 3, 9], [1, 4, 7], [2, 4, 5],\n  [3, 4, 15], [3, 5, 6], [4, 5, 8], [4, 6, 9], [5, 6, 11],\n];\nconst t = kruskal(7, edges);\nconst total = t.reduce((s, e) => s + e[2], 0);\nif (t.length !== 6 || total !== 39) throw new Error(\"weight \" + total);\nconst forest = kruskal(4, [[0, 1, 1], [2, 3, 2]]);\nif (forest.length !== 2) throw new Error(\"spanning forest expected\");"
+    },
+    {
+      "language": "python",
+      "code": "def kruskal(n: int, edges: list[tuple[int, int, int]]):\n    parent = list(range(n))\n\n    def find(x: int) -> int:\n        while parent[x] != x:\n            parent[x] = parent[parent[x]]  # path halving\n            x = parent[x]\n        return x\n\n    tree = []\n    for u, v, w in sorted(edges, key=lambda e: e[2]):\n        ru, rv = find(u), find(v)\n        if ru != rv:  # different components: the edge is safe\n            parent[ru] = rv\n            tree.append((u, v, w))\n    return tree",
+      "check": "edges = [(0, 1, 7), (0, 3, 5), (1, 2, 8), (1, 3, 9), (1, 4, 7),\n         (2, 4, 5), (3, 4, 15), (3, 5, 6), (4, 5, 8), (4, 6, 9),\n         (5, 6, 11)]\nt = kruskal(7, edges)\nassert len(t) == 6 and sum(w for _, _, w in t) == 39, t\nassert len(kruskal(3, [(0, 1, 1), (1, 2, 1), (0, 2, 1)])) == 2"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "NetworkX",
+      "where": "minimum_spanning_tree and minimum_spanning_edges default to algorithm='kruskal'; 'prim' and 'boruvka' are the alternatives."
+    },
+    {
+      "system": "Boost Graph Library",
+      "where": "boost::kruskal_minimum_spanning_tree writes the tree edges to an output iterator, using a disjoint-sets structure internally."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "disjoint-set",
+      "role": "Answers whether two vertices are already connected and merges components, each in near-constant amortized time."
+    },
+    {
+      "id": "edge-list",
+      "role": "The algorithm consumes edges sorted by weight, not per-vertex neighbours."
+    },
+    {
+      "term": "term:sorting by weight",
+      "role": "Fixes the global order in which edges are considered."
+    }
+  ],
+  "operations": [
+    {
+      "name": "minimum spanning tree",
+      "time": "O(E log E)",
+      "note": "Dominated by the sort; equal to O(E log V) since E < V^2."
+    },
+    {
+      "name": "with presorted edges",
+      "time": "O(E alpha(V))",
+      "note": "alpha is the inverse Ackermann function from union-find with path compression and union by rank."
+    }
+  ],
+  "space": "O(V) for the disjoint-set forest, beyond the edges",
+  "advantages": [
+    "Short and hard to get wrong once a disjoint-set structure exists.",
+    "Works straight from an edge list, without building an adjacency structure.",
+    "Handles a disconnected graph by returning a minimum spanning forest.",
+    "Stopping early at k components gives single-linkage clustering."
+  ],
+  "disadvantages": [
+    "Sorting every edge costs O(E log E); on dense graphs Prim's algorithm with an array runs in O(V^2), which wins when E is near V^2.",
+    "Undirected graphs only: the directed analogue (minimum arborescence) needs the Chu-Liu/Edmonds algorithm.",
+    "Needs every edge up front, so it suits batch input rather than a graph discovered as it is explored."
+  ],
+  "often_used_with": [
+    {
+      "id": "disjoint-set",
+      "why": "Union-find is the standard component tracker that makes the cycle test near-constant."
+    },
+    {
+      "id": "edge-list",
+      "why": "The natural input: one sort over the list, then one pass."
+    },
+    {
+      "id": "greedy",
+      "why": "Kruskal is the textbook greedy algorithm whose correctness follows from the cut property."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "dijkstra",
+      "difference": "Dijkstra's tree minimises each vertex's distance from one source; Kruskal's tree minimises the total weight of all its edges, and the two trees differ in general."
+    },
+    {
+      "id": "disjoint-set",
+      "difference": "The disjoint set is the structure that answers same-component queries; Kruskal is the algorithm that uses it to decide which edges to keep."
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "id": "middleware",
+  "name": "Middleware",
+  "aliases": [
+    "onion model",
+    "interceptor chain",
+    "filter chain"
+  ],
+  "family": "dataflow-shapes",
+  "level": "pattern",
+  "tags": [
+    "composition",
+    "web",
+    "dataflow"
+  ],
+  "definition": "An ordered list of functions, each called with a request (or context) and a next function that invokes the rest of the list, so every layer can act before and after the inner layers, modify the request or response, or answer early by not calling next. The framework composes the list around a final handler.",
+  "diagnosis": "Each layer wraps all the layers after it and decides whether and when the inner chain runs, then sees its outcome on the way back out (the onion); the layers are registered at run time on a shared request object.",
+  "choose_when": "Cross-cutting steps (logging, authentication, compression, error mapping) must run around every request handler of a framework, in a configurable order, without the handlers knowing about them.",
+  "analogies": [
+    {
+      "title": "Airport security and boarding",
+      "text": "A passenger (request) passes check-in, security and the gate (layers) to reach the plane (handler); any layer can turn them back (short-circuit), and on return the same layers are crossed in reverse (customs, baggage claim).",
+      "breaks": "The return trip in an airport has its own staff; in middleware the same function instance handles both directions."
+    },
+    {
+      "title": "Russian dolls",
+      "text": "Each doll (layer) contains all the smaller ones (inner layers): to reach the smallest (handler) you open each in turn, and you close them again in reverse order.",
+      "breaks": "Dolls cannot decide to hide the smaller ones; a middleware layer can skip the inner chain entirely."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Ctx = { path: string; user?: string; status: number; log: string[] };\ntype Next = () => Promise<void>;\ntype Middleware = (ctx: Ctx, next: Next) => Promise<void>;\n\nfunction compose(layers: Middleware[]): (ctx: Ctx) => Promise<void> {\n  return (ctx) => {\n    const dispatch = (i: number): Promise<void> => {\n      const layer = layers[i];\n      if (layer === undefined) return Promise.resolve();\n      return layer(ctx, () => dispatch(i + 1));\n    };\n    return dispatch(0);\n  };\n}\n\nconst logger: Middleware = async (ctx, next) => {\n  ctx.log.push(\"in \" + ctx.path);\n  await next();\n  ctx.log.push(\"out \" + ctx.status); // sees the inner result\n};\n\nconst auth: Middleware = async (ctx, next) => {\n  if (ctx.user === undefined) {\n    ctx.status = 401; // answer early: inner layers never run\n    return;\n  }\n  await next();\n};\n\nconst handler: Middleware = async (ctx) => {\n  ctx.status = 200;\n  ctx.log.push(\"handled\");\n};\n\nconst app = compose([logger, auth, handler]);",
+      "check": "const anon: Ctx = { path: \"/a\", status: 0, log: [] };\nawait app(anon);\nif (anon.log.join() !== \"in /a,out 401\") throw new Error(anon.log.join());\nconst ok: Ctx = { path: \"/b\", user: \"u\", status: 0, log: [] };\nawait app(ok);\nif (ok.log.join() !== \"in /b,handled,out 200\") throw new Error(ok.log.join());"
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Callable\n\nRequest = dict\nHandler = Callable[[Request], str]\nMiddleware = Callable[[Request, Handler], str]\n\n\ndef compose(layers: list[Middleware], endpoint: Handler) -> Handler:\n    handler = endpoint\n    for layer in reversed(layers):\n        def wrapped(req, layer=layer, inner=handler):\n            return layer(req, inner)\n        handler = wrapped\n    return handler\n\n\ndef logger(req: Request, next_: Handler) -> str:\n    req.setdefault(\"log\", []).append(\"in\")\n    response = next_(req)\n    req[\"log\"].append(\"out \" + response)\n    return response\n\n\ndef auth(req: Request, next_: Handler) -> str:\n    if \"user\" not in req:\n        return \"401\"  # short-circuit\n    return next_(req)\n\n\napp = compose([logger, auth], lambda req: \"200\")",
+      "check": "anon = {}\nassert app(anon) == \"401\" and anon[\"log\"] == [\"in\", \"out 401\"], anon\nok = {\"user\": \"u\"}\nassert app(ok) == \"200\" and ok[\"log\"] == [\"in\", \"out 200\"], ok",
+      "note": "WSGI middleware is the same shape with whole applications: a callable that wraps another WSGI app."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Express",
+      "where": "app.use((req, res, next) => ...) registers a layer; a layer that neither responds nor calls next() leaves the request hanging."
+    },
+    {
+      "system": "Koa",
+      "where": "koa-compose builds the async onion: await next() returns after every downstream layer has finished."
+    },
+    {
+      "system": "ASP.NET Core",
+      "where": "app.Use registers middleware in the request pipeline as RequestDelegate wrappers; app.Run adds a terminal one that never calls next."
+    },
+    {
+      "system": "Django",
+      "where": "The MIDDLEWARE setting lists classes wrapping get_response; they run top to bottom on the request and bottom to top on the response."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "closure",
+      "role": "Each next captures the index or the inner handler it will call."
+    },
+    {
+      "term": "higher-order function",
+      "role": "A layer receives the rest of the chain as a function argument."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "A cross-cutting concern is written once and applies to every route, in an order set in one place.",
+    "Each layer can run code both before and after the handler, so timing, transactions and error mapping fit in one function.",
+    "Early answers (cache hit, 401, rate limit) skip all the inner work."
+  ],
+  "disadvantages": [
+    "Order matters and is implicit: putting the error handler after the layer that throws makes it useless, and nothing warns you.",
+    "Layers communicate by mutating a shared context object, which hides data dependencies between them.",
+    "A layer that forgets to call next, or calls it twice, breaks the request in ways the type system does not catch."
+  ],
+  "often_used_with": [
+    {
+      "id": "circuit-breaker",
+      "why": "Outbound HTTP clients install breakers, retries and timeouts as middleware layers around the transport."
+    },
+    {
+      "id": "promise",
+      "why": "Async middleware awaits next(), so the outward half of each layer runs when the inner promise settles."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "pipeline",
+      "difference": "Pipeline stages pass data forward and never see what happened downstream; a middleware layer calls the inner chain and gets its result back."
+    },
+    {
+      "id": "chain-of-responsibility",
+      "difference": "In the GoF chain a handler either handles the request or passes it on; a middleware layer typically does its work and also passes it on, wrapping the rest."
+    },
+    {
+      "id": "decorator",
+      "difference": "A decorator wraps one object behind the same interface, fixed when the object is built; middleware is a framework-managed list of layers sharing one request context."
+    }
+  ]
+}

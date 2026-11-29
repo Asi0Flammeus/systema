@@ -1,0 +1,116 @@
+{
+  "id": "event-loop",
+  "name": "Event loop",
+  "aliases": [
+    "message loop",
+    "run loop",
+    "reactor"
+  ],
+  "family": "concurrency-primitives",
+  "level": "pattern",
+  "tags": [
+    "concurrency",
+    "async"
+  ],
+  "definition": "A single thread that repeatedly takes the next ready callback from a queue and runs it to completion before taking another, while timers and I/O complete outside it and enqueue their callbacks. Many operations are in progress at once, but only one callback executes at any moment.",
+  "diagnosis": "Run to completion on one thread: a callback is never preempted by another, so state touched between two awaits needs no lock, and any callback that runs long freezes every other one.",
+  "choose_when": "A program spends most of its time waiting on many independent network, timer or UI events and does little CPU work per event.",
+  "analogies": [
+    {
+      "title": "Short-order cook with tickets",
+      "text": "One cook (the thread) takes the next ticket from the rail (the queue), finishes that step completely, then takes the next; the oven and fryer (I/O devices) work on their own and ring a bell (enqueue a callback) when done.",
+      "breaks": "A cook can drop a step halfway for an emergency; a callback is never interrupted by another callback."
+    },
+    {
+      "title": "Receptionist with one phone line",
+      "text": "The receptionist answers one call at a time and keeps each short, putting longer jobs in motion (I/O) and taking a message to call back; while one caller talks at length, everyone else hears ringing.",
+      "breaks": "Real receptionists can put a caller on hold mid-sentence; the loop cannot preempt a running callback."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Task = () => void;\ntype Timer = { at: number; seq: number; task: Task };\n\nclass EventLoop {\n  now = 0; // virtual milliseconds: jumps to the next timer when idle\n  private ready: Task[] = [];\n  private timers: Timer[] = [];\n  private seq = 0;\n\n  post(task: Task): void {\n    this.ready.push(task);\n  }\n\n  setTimer(delayMs: number, task: Task): void {\n    const timer = { at: this.now + delayMs, seq: this.seq++, task };\n    this.timers.push(timer);\n    this.timers.sort((a, b) => a.at - b.at || a.seq - b.seq);\n  }\n\n  run(): void {\n    for (;;) {\n      while (this.ready.length > 0) this.ready.shift()!();\n      const timer = this.timers.shift();\n      if (timer === undefined) return;\n      this.now = Math.max(this.now, timer.at);\n      this.post(timer.task);\n    }\n  }\n}\n\nconst loop = new EventLoop();\nconst log: string[] = [];\nloop.setTimer(10, () => log.push(\"timer@\" + loop.now));\nloop.post(() => {\n  log.push(\"a\");\n  loop.post(() => log.push(\"c\")); // queued, runs after b\n});\nloop.post(() => log.push(\"b\"));\nloop.run();",
+      "check": "if (log.join() !== \"a,b,c,timer@10\") throw new Error(log.join());\nconst l2 = new EventLoop();\nconst o: number[] = [];\nl2.setTimer(5, () => o.push(2));\nl2.setTimer(1, () => { o.push(1); l2.setTimer(1, () => o.push(15)); });\nl2.run();\nif (o.join() !== \"1,15,2\" || l2.now !== 5) throw new Error(o + \"@\" + l2.now);",
+      "note": "Real loops replace the virtual clock with a blocking wait on the OS (epoll, kqueue) until the next timer or I/O event."
+    },
+    {
+      "language": "python",
+      "code": "import asyncio\n\norder: list[str] = []\n\n\nasync def main() -> None:\n    loop = asyncio.get_running_loop()\n    loop.call_soon(order.append, \"callback\")\n    order.append(\"sync\")  # the current step runs to completion\n    await asyncio.sleep(0)  # yield to the loop: queued callbacks run\n    order.append(\"resumed\")\n\n\nasyncio.run(main())  # [\"sync\", \"callback\", \"resumed\"]\n\n\n# The core of BaseEventLoop._run_once, without timers or I/O.\ndef run(ready: list) -> None:\n    while ready:\n        callback = ready.pop(0)\n        callback()",
+      "check": "assert order == [\"sync\", \"callback\", \"resumed\"], order\nseen = []\nq = []\nq.append(lambda: (seen.append(1), q.append(lambda: seen.append(3))))\nq.append(lambda: seen.append(2))\nrun(q)\nassert seen == [1, 2, 3], seen"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Node.js",
+      "where": "libuv's uv_run cycles through phases (timers, pending callbacks, poll for I/O, check for setImmediate, close callbacks) on the main thread."
+    },
+    {
+      "system": "Web browsers",
+      "where": "The HTML standard's event loop runs one task from a task queue, then drains the microtask queue (promise reactions), then may render."
+    },
+    {
+      "system": "Python",
+      "where": "asyncio's BaseEventLoop._run_once pops expired timers from a heap into the ready deque, polls the selector, then runs every ready handle."
+    },
+    {
+      "system": "Redis",
+      "where": "aeMain in ae.c runs the single-threaded event loop that serves all client commands, which is why each command executes atomically."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "queue",
+      "role": "FIFO of ready callbacks."
+    },
+    {
+      "id": "priority-queue",
+      "role": "Pending timers ordered by deadline, so the loop knows how long it may block."
+    },
+    {
+      "term": "I/O readiness multiplexer",
+      "role": "epoll, kqueue or IOCP blocks until a socket or file is ready, turning OS events into callbacks."
+    }
+  ],
+  "operations": [
+    {
+      "name": "post a callback",
+      "time": "O(1)"
+    },
+    {
+      "name": "schedule a timer",
+      "time": "O(log t)",
+      "note": "t pending timers, with a binary heap; the sketch above sorts instead."
+    }
+  ],
+  "advantages": [
+    "Thousands of concurrent connections cost one thread and one small state object each, not one thread stack each.",
+    "No data races between callbacks: shared state can change only at an await or between callbacks.",
+    "Ordering is deterministic for a given sequence of events, which makes logic easier to reason about than preemptive threads."
+  ],
+  "disadvantages": [
+    "One CPU-bound or blocking callback stalls every other connection and timer; heavy work must go to a worker pool.",
+    "Uses one core: scaling across cores needs several processes or loops.",
+    "Invariants can still break across an await, because other callbacks run while a task is suspended."
+  ],
+  "often_used_with": [
+    {
+      "id": "promise",
+      "why": "Promises are how loop callbacks deliver results; their reactions run as microtasks between loop tasks."
+    },
+    {
+      "id": "worker-pool",
+      "why": "Blocking calls (file system, DNS, CPU work) are handed to a thread pool so the loop thread never blocks, as libuv does."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "worker-pool",
+      "difference": "A worker pool runs tasks in parallel on several threads; an event loop interleaves callbacks on one thread, never two at once."
+    },
+    {
+      "id": "actor-model",
+      "difference": "One event loop serves every callback in a process and they share memory; actors are many, each with a private mailbox and state reachable only by message."
+    }
+  ]
+}

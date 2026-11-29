@@ -1,0 +1,113 @@
+{
+  "id": "actor-model",
+  "name": "Actor model",
+  "aliases": [
+    "actors"
+  ],
+  "family": "concurrency-primitives",
+  "level": "pattern",
+  "tags": [
+    "concurrency",
+    "message-passing"
+  ],
+  "definition": "A model of concurrency whose units are actors: each has private state, an address and a mailbox, and in response to one message it may only change its own state, send messages to addresses it knows, and create new actors. An actor processes its mailbox one message at a time.",
+  "diagnosis": "No shared state at all: the only way to affect an actor is an asynchronous message to its address, and its messages are handled strictly one after another, so its state needs no lock.",
+  "choose_when": "Many independent stateful entities (sessions, devices, game objects) must run concurrently, possibly across machines, and you want each to own its state with no locks.",
+  "analogies": [
+    {
+      "title": "Office workers with in-trays",
+      "text": "Each clerk (actor) has a desk drawer only they open (private state) and an in-tray (mailbox); colleagues communicate only by dropping memos in the tray, and a clerk handles one memo at a time.",
+      "breaks": "Memos between real clerks arrive in order; actor runtimes typically guarantee order only per sender-receiver pair."
+    },
+    {
+      "title": "Postal addresses",
+      "text": "You can write to anyone whose address you have (actor reference) and you never enter their house (state); a reply comes only if they write back to your address.",
+      "breaks": "Letters can be lost and actors may also lose messages, but local runtimes rarely do; delivery guarantees vary."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Msg =\n  | { kind: \"add\"; amount: number }\n  | { kind: \"get\"; reply: (total: number) => void };\n\nclass Actor<M> {\n  private mailbox: M[] = [];\n  private busy = false;\n\n  constructor(private readonly receive: (msg: M) => Promise<void>) {}\n\n  send(msg: M): void {\n    this.mailbox.push(msg);\n    if (!this.busy) void this.drain();\n  }\n\n  private async drain(): Promise<void> {\n    this.busy = true;\n    while (this.mailbox.length > 0) {\n      await this.receive(this.mailbox.shift()!); // one at a time\n    }\n    this.busy = false;\n  }\n}\n\nfunction counter(): Actor<Msg> {\n  let total = 0; // reachable only from inside the actor\n  return new Actor<Msg>(async (msg) => {\n    if (msg.kind === \"get\") return msg.reply(total);\n    const seen = total;\n    await Promise.resolve(); // even across a suspension, no interleaving\n    total = seen + msg.amount;\n  });\n}\n\nconst ask = (actor: Actor<Msg>): Promise<number> =>\n  new Promise((reply) => actor.send({ kind: \"get\", reply }));",
+      "check": "const c = counter();\nfor (let i = 1; i <= 10; i++) c.send({ kind: \"add\", amount: i });\nconst total = await ask(c);\nif (total !== 55) throw new Error(\"total \" + total);\nc.send({ kind: \"add\", amount: 5 });\nif ((await ask(c)) !== 60) throw new Error(\"second batch\");"
+    },
+    {
+      "language": "python",
+      "code": "import asyncio\n\n\nclass Counter:\n    def __init__(self) -> None:\n        self._mailbox: asyncio.Queue = asyncio.Queue()\n        self._total = 0  # touched only by _run\n\n    def send(self, msg: tuple) -> None:\n        self._mailbox.put_nowait(msg)\n\n    async def _run(self) -> None:\n        while True:\n            kind, arg = await self._mailbox.get()\n            if kind == \"add\":\n                self._total += arg\n            elif kind == \"get\":\n                arg.set_result(self._total)  # reply to the asker\n            else:\n                return\n\n    async def ask(self) -> int:\n        reply = asyncio.get_running_loop().create_future()\n        self.send((\"get\", reply))\n        return await reply\n\n\nasync def main() -> int:\n    c = Counter()\n    task = asyncio.create_task(c._run())\n    for i in range(1, 11):\n        c.send((\"add\", i))\n    total = await c.ask()\n    c.send((\"stop\", None))\n    await task\n    return total",
+      "check": "assert asyncio.run(main()) == 55"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Erlang/OTP",
+      "where": "Processes created with spawn communicate with ! and receive; gen_server wraps the receive loop, and supervisors restart crashed processes."
+    },
+    {
+      "system": "Akka",
+      "where": "Actors are reached only through an ActorRef; tell sends asynchronously and each actor's mailbox is processed by one thread at a time."
+    },
+    {
+      "system": "Microsoft Orleans",
+      "where": "Grains are virtual actors: activated on first message, single-threaded by default, placed and moved by the runtime across a cluster."
+    },
+    {
+      "system": "Swift",
+      "where": "actor types (Swift 5.5) isolate their stored properties; calls from outside are async and serialized by the actor's executor."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "queue",
+      "role": "Each actor's mailbox, drained one message at a time."
+    },
+    {
+      "term": "message passing",
+      "role": "The only interaction between actors; messages are copied or immutable."
+    },
+    {
+      "term": "address",
+      "role": "An actor reference that can be sent, stored and used to send, but not to read state."
+    }
+  ],
+  "operations": [
+    {
+      "name": "send",
+      "time": "O(1)",
+      "note": "Enqueue and return; never waits for the receiver."
+    }
+  ],
+  "advantages": [
+    "No locks and no data races on actor state, because only the actor itself touches it.",
+    "Location transparency: the same send works whether the actor is in-process or on another machine.",
+    "Failure is contained per actor, and a supervisor can restart one without touching the rest (Erlang's 'let it crash')."
+  ],
+  "disadvantages": [
+    "Request-reply needs explicit reply addresses or futures, and two actors waiting on each other's replies deadlock.",
+    "An unbounded mailbox grows without limit when an actor receives faster than it processes.",
+    "Invariants spanning several actors need a protocol (sagas, two-phase steps); there is no transaction across them."
+  ],
+  "often_used_with": [
+    {
+      "id": "worker-pool",
+      "why": "Runtimes multiplex many actors over a small pool of threads; an actor occupies a thread only while handling a message."
+    },
+    {
+      "id": "event-sourcing",
+      "why": "Persistent actors (Akka Persistence) rebuild their state on restart by replaying their journal of events."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "mutex",
+      "difference": "A mutex lets threads take turns on shared state; actors share no state, and others can only send messages."
+    },
+    {
+      "id": "publish-subscribe",
+      "difference": "An actor message goes to one known address; a publish goes to a topic, and the sender does not know who receives it."
+    },
+    {
+      "id": "event-loop",
+      "difference": "An event loop is one queue for a whole process whose callbacks share memory; each actor has its own queue and its own isolated state."
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "id": "command",
+  "name": "Command",
+  "aliases": [
+    "action object",
+    "transaction (GoF alias)"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern that turns a request into an object holding the receiver, the operation and its arguments, behind one execute method, so an invoker can trigger, queue, log or undo requests without knowing what they do. GoF intent: encapsulate a request as an object, thereby letting you parameterize clients with different requests, queue or log requests, and support undoable operations.",
+  "diagnosis": "The request is reified: a value with execute (and often undo) created by one party and run by another, possibly later, so invocation is decoupled in time and place from the decision.",
+  "choose_when": "Requests must be queued, scheduled, sent elsewhere, logged for replay, or undone, or one UI element (button, menu item, shortcut) must trigger any of many actions.",
+  "analogies": [
+    {
+      "title": "Restaurant order slip",
+      "text": "The waiter (Invoker) writes the order on a slip (Command) and pins it on the rail; the cook (Receiver) executes it later, and the customer (Client) who chose the dish never meets the cook.",
+      "breaks": "An order slip cannot be undone once cooked; software commands often carry an undo."
+    },
+    {
+      "title": "Programmed remote button",
+      "text": "A universal remote's button is configured with an action (Command) that targets a device (Receiver); the button (Invoker) only knows how to press, not what happens."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Receiver: knows how to do the work.\nclass TextBuffer {\n  text = \"\";\n}\n\n// Command\ninterface Command {\n  execute(): void;\n  undo(): void;\n}\n\n// ConcreteCommand: binds a Receiver to an action and its arguments.\nclass Insert implements Command {\n  constructor(\n    private readonly buffer: TextBuffer,\n    private readonly at: number,\n    private readonly chars: string,\n  ) {}\n  execute(): void {\n    const t = this.buffer.text;\n    this.buffer.text = t.slice(0, this.at) + this.chars + t.slice(this.at);\n  }\n  undo(): void {\n    const t = this.buffer.text;\n    this.buffer.text =\n      t.slice(0, this.at) + t.slice(this.at + this.chars.length);\n  }\n}\n\n// Invoker: runs commands and keeps the history, never the details.\nclass Editor {\n  private readonly history: Command[] = [];\n  run(command: Command): void {\n    command.execute();\n    this.history.push(command);\n  }\n  undo(): void {\n    this.history.pop()?.undo();\n  }\n}\n\n// Client: creates the commands.\nconst doc = new TextBuffer();\nconst editor = new Editor();\neditor.run(new Insert(doc, 0, \"world\"));\neditor.run(new Insert(doc, 0, \"hello \"));",
+      "check": "if (doc.text !== \"hello world\") throw new Error(doc.text);\neditor.undo();\nif (doc.text !== \"world\") throw new Error(\"undo: \" + doc.text);\neditor.undo();\neditor.undo();\nif (doc.text !== \"\") throw new Error(\"empty undo broke: \" + doc.text);"
+    },
+    {
+      "language": "python",
+      "code": "from collections import deque\nfrom typing import Protocol\n\n\nclass Command(Protocol):\n    def execute(self) -> None: ...\n    def undo(self) -> None: ...\n\n\nclass Account:  # Receiver\n    def __init__(self) -> None:\n        self.balance = 0\n\n\nclass Deposit:  # ConcreteCommand\n    def __init__(self, account: Account, amount: int) -> None:\n        self.account, self.amount = account, amount\n\n    def execute(self) -> None:\n        self.account.balance += self.amount\n\n    def undo(self) -> None:\n        self.account.balance -= self.amount\n\n\nclass Teller:  # Invoker: queues now, runs later, can undo\n    def __init__(self) -> None:\n        self.pending: deque[Command] = deque()\n        self.done: list[Command] = []\n\n    def submit(self, command: Command) -> None:\n        self.pending.append(command)\n\n    def run_all(self) -> None:\n        while self.pending:\n            command = self.pending.popleft()\n            command.execute()\n            self.done.append(command)\n\n    def undo(self) -> None:\n        if self.done:\n            self.done.pop().undo()",
+      "check": "acct, teller = Account(), Teller()\nteller.submit(Deposit(acct, 30))\nteller.submit(Deposit(acct, 12))\nassert acct.balance == 0\nteller.run_all()\nassert acct.balance == 42\nteller.undo()\nassert acct.balance == 30"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "Runnable and Callable objects submitted to an ExecutorService are commands: the caller creates the request, a pool thread executes it later."
+    },
+    {
+      "system": "Java Swing",
+      "where": "javax.swing.Action binds one action to buttons and menu items; javax.swing.undo.UndoManager keeps UndoableEdit objects with undo() and redo()."
+    },
+    {
+      "system": "Redux",
+      "where": "Every state change is requested by dispatching a plain action object, which middleware can log, delay or replay before the reducer applies it."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "stack",
+      "role": "The invoker's history, popped to undo the last command."
+    },
+    {
+      "id": "queue",
+      "role": "Pending commands waiting for the invoker to execute them in order."
+    },
+    {
+      "term": "closure",
+      "role": "In languages with first-class functions a command without undo is just a closure over receiver and arguments."
+    }
+  ],
+  "operations": [
+    {
+      "name": "execute",
+      "time": "O(1) + action cost"
+    },
+    {
+      "name": "undo last",
+      "time": "O(1) + inverse action cost",
+      "note": "Requires each command to store what it needs to reverse itself."
+    }
+  ],
+  "advantages": [
+    "The trigger (button, scheduler, network message) is decoupled from the action, so one invoker serves every command.",
+    "Commands are values: they can be queued, serialized, logged and replayed after a crash.",
+    "Undo and redo become a stack of command objects, each reversing exactly its own change.",
+    "Several commands can be grouped into one macro command behind the same interface."
+  ],
+  "disadvantages": [
+    "One class per action adds many small types; closures cover the simple cases with less code.",
+    "Undo requires each command to capture enough prior state; actions with external side effects (an email sent) cannot be undone.",
+    "Replaying logged commands is only correct if every command is deterministic given the receiver's state."
+  ],
+  "often_used_with": [
+    {
+      "id": "memento",
+      "why": "A command that cannot compute its inverse stores a memento of the receiver before executing, and restores it on undo."
+    },
+    {
+      "id": "composite",
+      "why": "A macro command is a composite of commands executed in order."
+    },
+    {
+      "id": "worker-pool",
+      "why": "Pool workers take command objects off a queue and execute them."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "strategy",
+      "difference": "A command packages one particular request (what to do, to whom, with which arguments) to be run later; a strategy is an interchangeable algorithm a context calls to do its own job."
+    },
+    {
+      "id": "memento",
+      "difference": "A command reverses a change by running an inverse operation; a memento reverses it by restoring a saved snapshot of state."
+    },
+    {
+      "id": "event-sourcing",
+      "difference": "A command is a request that may still be rejected; an event in event sourcing is a fact that already happened and is only appended."
+    }
+  ]
+}

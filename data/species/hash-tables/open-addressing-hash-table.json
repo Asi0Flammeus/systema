@@ -1,0 +1,135 @@
+{
+  "id": "open-addressing-hash-table",
+  "name": "Open addressing hash table",
+  "aliases": [
+    "closed hashing",
+    "linear probing hash table",
+    "flat hash map"
+  ],
+  "family": "hash-tables",
+  "level": "concrete",
+  "tags": [
+    "hashing"
+  ],
+  "definition": "A hash table that stores every entry directly in its slot array: on a collision the key goes to another slot chosen by a fixed probe sequence (linear, quadratic, double hashing), and lookup follows the same sequence until it finds the key or an empty slot.",
+  "diagnosis": "At most one entry per slot and no storage outside the array, so the load factor stays below 1; deletion must leave a tombstone (or shift entries back), because an emptied slot would cut the probe path of keys stored after it.",
+  "choose_when": "You need the fastest in-memory map for small keys and values, and can keep the table at most about three quarters full.",
+  "analogies": [
+    {
+      "title": "Parking lot with numbered bays",
+      "text": "Your plate number names your bay (the hash). If it is taken you try the next bay, then the next (linear probing). To find your car later you start at your bay and walk forward until you see it or reach an empty bay.",
+      "breaks": "If a car parked before yours leaves, you still find yours; in the table the freed bay must be marked 'was taken' (a tombstone) or the search would stop there."
+    },
+    {
+      "title": "Cinema seats by ticket number",
+      "text": "Each ticket names a seat, and a late arrival whose seat is occupied takes the next free one in the row. The whole audience fits in the hall itself, with no overflow room.",
+      "breaks": "A hall can be completely full; a table must be enlarged well before that, because probe runs grow sharply as it fills."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "const EMPTY = Symbol(\"empty\");\nconst GRAVE = Symbol(\"tombstone\");\ntype Slot<V> = { key: string; value: V } | typeof EMPTY | typeof GRAVE;\n\nconst fnv1a = (s: string): number => {\n  let h = 0x811c9dc5;\n  for (let i = 0; i < s.length; i++) {\n    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);\n  }\n  return h >>> 0;\n};\n\nclass LinearProbingMap<V> {\n  private slots: Slot<V>[] = new Array(8).fill(EMPTY);\n  private used = 0; // live entries plus tombstones\n\n  // Slot holding key, else the first reusable slot on its probe path.\n  private find(key: string): number {\n    const n = this.slots.length;\n    let free = -1;\n    for (let i = fnv1a(key) % n; ; i = (i + 1) % n) {\n      const s = this.slots[i];\n      if (s === EMPTY) return free >= 0 ? free : i;\n      if (s === GRAVE) { if (free < 0) free = i; }\n      else if (s.key === key) return i;\n    }\n  }\n\n  get(key: string): V | undefined {\n    const s = this.slots[this.find(key)];\n    return typeof s === \"object\" && s.key === key ? s.value : undefined;\n  }\n\n  set(key: string, value: V): void {\n    const i = this.find(key);\n    if (this.slots[i] === EMPTY) this.used++;\n    this.slots[i] = { key, value };\n    if (this.used * 4 <= this.slots.length * 3) return;\n    const old = this.slots;\n    this.slots = new Array(old.length * 2).fill(EMPTY);\n    this.used = 0;\n    for (const s of old) if (typeof s === \"object\") this.set(s.key, s.value);\n  }\n\n  delete(key: string): boolean {\n    const i = this.find(key);\n    const s = this.slots[i];\n    if (typeof s !== \"object\" || s.key !== key) return false;\n    this.slots[i] = GRAVE; // EMPTY here would hide keys probed past it\n    return true;\n  }\n}",
+      "check": "const m = new LinearProbingMap<number>();\nfor (let i = 0; i < 300; i++) m.set(\"k\" + i, i);\nfor (let i = 0; i < 300; i += 2) if (!m.delete(\"k\" + i)) throw new Error(\"del\");\nfor (let i = 0; i < 300; i++) {\n  const want = i % 2 ? i : undefined;\n  if (m.get(\"k\" + i) !== want) throw new Error(\"get k\" + i);\n}\nm.set(\"k1\", -1);\nm.set(\"k0\", 0);\nif (m.get(\"k1\") !== -1 || m.get(\"k0\") !== 0) throw new Error(\"reuse\");\nif (m.delete(\"missing\")) throw new Error(\"phantom\");",
+      "note": "The table doubles when live entries plus tombstones pass 3/4, which also guarantees an EMPTY slot ends every probe."
+    },
+    {
+      "language": "python",
+      "code": "# CPython's dict is open addressing; its probe step is\n#   i = (5 * i + 1 + perturb) % size; perturb >>= 5\n# Below, the same idea with linear probing and tombstones.\nfrom typing import Any\n\nEMPTY, GRAVE = object(), object()\n\n\nclass LinearProbingMap:\n    def __init__(self, capacity: int = 8) -> None:\n        self.keys: list[Any] = [EMPTY] * capacity\n        self.vals: list[Any] = [None] * capacity\n        self.used = 0  # live entries plus tombstones\n\n    def _find(self, key: Any) -> int:\n        n, free = len(self.keys), -1\n        i = hash(key) % n\n        while self.keys[i] is not EMPTY:\n            if self.keys[i] is GRAVE:\n                free = i if free < 0 else free\n            elif self.keys[i] == key:\n                return i\n            i = (i + 1) % n\n        return free if free >= 0 else i\n\n    def get(self, key: Any) -> Any:\n        i = self._find(key)\n        return self.vals[i] if self.keys[i] == key else None\n\n    def put(self, key: Any, value: Any) -> None:\n        i = self._find(key)\n        if self.keys[i] is EMPTY:\n            self.used += 1\n        self.keys[i], self.vals[i] = key, value\n        if self.used * 4 > len(self.keys) * 3:\n            old = list(zip(self.keys, self.vals))\n            self.__init__(2 * len(self.keys))\n            for k, v in old:\n                if k is not EMPTY and k is not GRAVE:\n                    self.put(k, v)\n\n    def remove(self, key: Any) -> bool:\n        i = self._find(key)\n        if self.keys[i] != key:\n            return False\n        self.keys[i], self.vals[i] = GRAVE, None\n        return True",
+      "check": "m = LinearProbingMap()\nfor i in range(300):\n    m.put(f\"k{i}\", i)\nfor i in range(0, 300, 2):\n    assert m.remove(f\"k{i}\")\nfor i in range(300):\n    assert m.get(f\"k{i}\") == (i if i % 2 else None), i\nm.put(\"k1\", -1)\nm.put(\"k0\", 0)\nassert m.get(\"k1\") == -1 and m.get(\"k0\") == 0\nassert not m.remove(\"missing\")"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "CPython",
+      "where": "dict (Objects/dictobject.c) is open addressing over a compact index table, probing with i = 5i + 1 + perturb and shifting perturb right by 5 each step; deleted slots become DKIX_DUMMY tombstones."
+    },
+    {
+      "system": "Rust",
+      "where": "std::collections::HashMap has been the hashbrown crate since Rust 1.36: a SwissTable that probes groups of 16 control bytes with SIMD."
+    },
+    {
+      "system": "Abseil (C++)",
+      "where": "absl::flat_hash_map and absl::flat_hash_set are SwissTables, storing elements inline in one slot array."
+    },
+    {
+      "system": "Go",
+      "where": "Since Go 1.24 the built-in map is a Swiss table (internal/runtime/maps), replacing the earlier design of 8-slot buckets with overflow chains."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The single slot array holding every entry, with no storage outside it."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "The hash value that gives the first slot of the probe sequence."
+    },
+    {
+      "term": "hash function",
+      "role": "Maps a key to its home slot; its quality decides cluster length."
+    },
+    {
+      "term": "probe sequence",
+      "role": "The fixed rule (i+1, i+k^2, i+h2(k)) for the next slot to try."
+    },
+    {
+      "term": "tombstone",
+      "role": "Marks a deleted slot so lookups keep probing past it."
+    }
+  ],
+  "operations": [
+    {
+      "name": "get",
+      "time": "O(1)",
+      "note": "Average at bounded load; an unsuccessful linear-probing search costs about (1 + 1/(1-a)^2)/2 probes at load a. O(n) worst case."
+    },
+    {
+      "name": "insert or update",
+      "time": "O(1) amortized",
+      "note": "Average; includes the occasional O(n) rehash into a larger array."
+    },
+    {
+      "name": "delete",
+      "time": "O(1)",
+      "note": "Average; leaves a tombstone, or shifts later entries back (backward-shift deletion)."
+    },
+    {
+      "name": "resize (rehash)",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(m) slots for m >= n / max_load, with no per-entry pointer",
+  "advantages": [
+    "No per-entry allocation or pointer, and a probe reads neighbouring slots in the same cache line, so it is usually the fastest in-memory map.",
+    "Iteration is a linear scan of one array.",
+    "SwissTable-style control bytes let one SIMD instruction test 16 slots at once."
+  ],
+  "disadvantages": [
+    "Performance collapses as the load factor approaches 1, so 12 to 50 percent of slots are deliberately left empty.",
+    "Deletion needs tombstones (which lengthen probes until the next rehash) or backward shifting.",
+    "Entries move on rehash, so references or pointers to entries are invalidated.",
+    "Linear probing is sensitive to weak hash functions, which build long primary clusters."
+  ],
+  "often_used_with": [
+    {
+      "id": "memoization",
+      "why": "A memo table is a map from arguments to results, and open addressing gives the cheapest lookups for it."
+    },
+    {
+      "id": "bloom-filter",
+      "why": "A Bloom filter in front of a large table rejects most absent keys before any probing."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "chained-hash-table",
+      "difference": "Open addressing keeps every entry inside the slot array and probes on collision; chaining hangs colliding entries in a per-bucket list outside it."
+    },
+    {
+      "id": "cuckoo-filter",
+      "difference": "A cuckoo filter stores short fingerprints, not keys, and answers only 'possibly present'; an open addressing table stores full keys and values and answers exactly."
+    }
+  ]
+}

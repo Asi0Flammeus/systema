@@ -48,7 +48,7 @@
               "rank": "family",
               "name": "Contiguous sequences",
               "character": "One unbroken block of memory. The address of element i is computed by arithmetic, so reading by index costs O(1) and the cache is used well.",
-              "species": ["array", "dynamic-array", "string", "bit-array", "matrix", "ring-buffer"]
+              "species": ["array", "dynamic-array", "bit-array", "matrix", "ring-buffer"]
             },
             {
               "id": "linked-sequences",
@@ -58,11 +58,11 @@
               "species": ["singly-linked-list", "doubly-linked-list", "skip-list", "cons-list"]
             },
             {
-              "id": "access-disciplines",
+              "id": "sequence-contracts",
               "rank": "family",
               "name": "Sequence contracts",
               "character": "Abstract types for ordered collections: they fix which positions you may read, insert at or remove from, and say nothing about representation.",
-              "species": ["list", "stack", "queue", "deque", "priority-queue"]
+              "species": ["list", "string", "stack", "queue", "deque", "priority-queue"]
             }
           ]
         },
@@ -273,7 +273,7 @@
               "id": "design-strategies",
               "rank": "family",
               "name": "Design strategies",
-              "character": "How a problem is broken into subproblems and how their answers are combined or chosen.",
+              "character": "How a problem is broken into subproblems and how their answers are combined, chosen or reused.",
               "species": ["recursion", "divide-and-conquer", "dynamic-programming", "memoization", "greedy", "backtracking"]
             },
             {
@@ -325,14 +325,14 @@
               "rank": "family",
               "name": "Dataflow shapes",
               "character": "The path a value takes through stages of code, and who drives it: the producer pushing or the consumer pulling.",
-              "species": ["pipeline", "map-filter-reduce", "generator", "event-loop", "middleware"]
+              "species": ["pipeline", "map-filter-reduce", "generator", "middleware", "publish-subscribe"]
             },
             {
               "id": "concurrency-primitives",
               "rank": "family",
               "name": "Concurrency concepts",
               "character": "Coordinates several things happening at once: who may touch shared state, who waits for whom, how results come back.",
-              "species": ["mutex", "promise", "producer-consumer", "worker-pool", "actor-model", "publish-subscribe"]
+              "species": ["mutex", "promise", "event-loop", "producer-consumer", "worker-pool", "actor-model"]
             },
             {
               "id": "resilience-patterns",

@@ -1,0 +1,124 @@
+{
+  "id": "bloom-filter",
+  "name": "Bloom filter",
+  "aliases": [],
+  "family": "probabilistic-summaries",
+  "level": "concrete",
+  "tags": [
+    "probabilistic"
+  ],
+  "definition": "A bit array of m bits and k hash functions that represents a set approximately: adding an item sets the k bits it hashes to, and a query answers 'definitely absent' if any of its k bits is 0 and 'possibly present' otherwise. False negatives are impossible; the false positive rate is fixed by m, k and the number of items added.",
+  "diagnosis": "It stores no items and no fingerprints, only shared bits, so it can answer membership with one-sided error but cannot delete, count, or list what it holds. Its error rate rises as items are added and cannot be lowered without rebuilding.",
+  "choose_when": "An expensive lookup (a disk read, a network call) is usually for absent keys and you can afford a few bits per key in memory to skip most of those lookups.",
+  "analogies": [
+    {
+      "title": "Guest list of initials stamped on a wall",
+      "text": "Each guest who arrives presses k stamps into a grid of cells chosen by their name. To check whether someone came, you look at their k cells: one blank cell proves they never came; all cells inked only suggests they did, because other guests may have inked them.",
+      "breaks": "Ink on a wall can be scrubbed; clearing a bit in a Bloom filter would also erase evidence of other items sharing it, so it cannot delete."
+    },
+    {
+      "title": "Fingerprints on shared door handles",
+      "text": "A building has m handles; each visitor touches the k handles their route dictates. A clean handle on your route proves you never visited, while smudged handles everywhere only say someone did, and the more visitors, the less a smudge proves.",
+      "breaks": "Real smudges degrade over time; filter bits stay set forever, so stale items never age out."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function fnv1a(s: string, seed = 0): number {\n  let h = (2166136261 ^ seed) >>> 0;\n  for (let i = 0; i < s.length; i++) {\n    h ^= s.charCodeAt(i);\n    h = Math.imul(h, 16777619) >>> 0;\n  }\n  return h;\n}\n\nclass BloomFilter {\n  private bits: Uint8Array;\n  constructor(private m: number, private k: number) {\n    this.bits = new Uint8Array(Math.ceil(m / 8));\n  }\n\n  // Double hashing: index i is h1 + i * h2 (mod m).\n  private indexes(item: string): number[] {\n    const h1 = fnv1a(item);\n    const h2 = (fnv1a(item, 0x9e3779b9) | 1) >>> 0;\n    const out: number[] = [];\n    for (let i = 0; i < this.k; i++) out.push((h1 + i * h2) % this.m);\n    return out;\n  }\n\n  add(item: string): void {\n    for (const j of this.indexes(item)) this.bits[j >> 3] |= 1 << (j & 7);\n  }\n\n  mightContain(item: string): boolean {\n    return this.indexes(item).every(\n      (j) => (this.bits[j >> 3] & (1 << (j & 7))) !== 0,\n    );\n  }\n}\n\n// 1000 items at a 1% target: m = 9586 bits, k = 7.\nconst filter = new BloomFilter(9586, 7);",
+      "check": "for (let i = 0; i < 1000; i++) filter.add(\"user:\" + i);\nfor (let i = 0; i < 1000; i++) {\n  if (!filter.mightContain(\"user:\" + i)) throw new Error(\"false negative \" + i);\n}\nlet fp = 0;\nfor (let i = 0; i < 10000; i++) if (filter.mightContain(\"guest:\" + i)) fp++;\nif (fp > 300) throw new Error(\"false positive rate too high: \" + fp);\nif (new BloomFilter(64, 3).mightContain(\"x\")) throw new Error(\"empty filter\");",
+      "note": "Two hashes are enough: Kirsch and Mitzenmacher showed h1 + i*h2 keeps the false positive rate of k independent hashes."
+    },
+    {
+      "language": "python",
+      "code": "import math\n\n\ndef fnv1a(data: bytes, seed: int = 0) -> int:\n    h = 0x811C9DC5 ^ seed\n    for b in data:\n        h ^= b\n        h = (h * 0x01000193) & 0xFFFFFFFF\n    return h\n\n\nclass BloomFilter:\n    def __init__(self, n: int, p: float) -> None:\n        # Optimal sizing for n items at false positive rate p.\n        self.m = math.ceil(-n * math.log(p) / math.log(2) ** 2)\n        self.k = max(1, round(self.m / n * math.log(2)))\n        self.bits = bytearray((self.m + 7) // 8)\n\n    def _indexes(self, item: str) -> list[int]:\n        data = item.encode()\n        h1 = fnv1a(data)\n        h2 = fnv1a(data, 0x9E3779B9) | 1\n        return [(h1 + i * h2) % self.m for i in range(self.k)]\n\n    def add(self, item: str) -> None:\n        for j in self._indexes(item):\n            self.bits[j >> 3] |= 1 << (j & 7)\n\n    def __contains__(self, item: str) -> bool:\n        return all(\n            self.bits[j >> 3] >> (j & 7) & 1 for j in self._indexes(item)\n        )",
+      "check": "f = BloomFilter(1000, 0.01)\nassert (f.m, f.k) == (9586, 7), (f.m, f.k)\nfor i in range(1000):\n    f.add(f\"user:{i}\")\nassert all(f\"user:{i}\" in f for i in range(1000))\nfp = sum(f\"guest:{i}\" in f for i in range(10000))\nassert fp < 300, fp\nassert \"x\" not in BloomFilter(10, 0.01)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Apache Cassandra",
+      "where": "Each SSTable has a Bloom filter over its partition keys, sized by the table option bloom_filter_fp_chance, so a read skips SSTables that cannot hold the key."
+    },
+    {
+      "system": "RocksDB",
+      "where": "Filter blocks built by NewBloomFilterPolicy(bits_per_key) are stored in each SST file and checked before reading data blocks."
+    },
+    {
+      "system": "PostgreSQL",
+      "where": "The contrib module bloom provides an index access method that keeps one Bloom signature per row, for equality queries over many columns."
+    },
+    {
+      "system": "Bitcoin",
+      "where": "BIP 37 lets a light client send a Bloom filter of its addresses so full nodes relay only matching transactions (filterload message)."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "bit-array",
+      "role": "The m bits, packed eight to a byte; all the state the filter has."
+    },
+    {
+      "term": "hash function",
+      "role": "Maps an item to k bit positions; two hashes combined as h1 + i*h2 suffice."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add",
+      "time": "O(k)"
+    },
+    {
+      "name": "query (might contain)",
+      "time": "O(k)",
+      "note": "Stops at the first zero bit, so absent items are often answered in fewer than k probes."
+    },
+    {
+      "name": "union of two filters",
+      "time": "O(m)",
+      "note": "Bitwise OR; both filters must share m, k and hash functions."
+    },
+    {
+      "name": "delete",
+      "time": "not supported",
+      "note": "A counting Bloom filter replaces bits by small counters to allow it, at about 4 times the space."
+    }
+  ],
+  "space": "m bits; about 1.44 log2(1/p) bits per item at the optimal k, so 9.6 bits per item for 1% false positives",
+  "advantages": [
+    "About 9.6 bits per item for a 1% false positive rate, whatever the size of the items.",
+    "No false negatives: a 'no' answer is exact, so it can safely guard an expensive lookup.",
+    "Union is a bitwise OR, so filters built on different machines combine in O(m).",
+    "Add and query cost O(k) hash computations and memory probes, independent of the number of items."
+  ],
+  "disadvantages": [
+    "No deletion: clearing a bit could create false negatives for other items.",
+    "m must be chosen up front from the expected item count; past it, the false positive rate climbs toward 1.",
+    "The k probes hit k random cache lines; blocked Bloom filters trade a little accuracy to keep them in one line.",
+    "Cannot enumerate or count its items."
+  ],
+  "often_used_with": [
+    {
+      "id": "lsm-tree",
+      "why": "One filter per sorted run lets a point read skip runs that cannot contain the key."
+    },
+    {
+      "id": "chained-hash-table",
+      "why": "A small in-memory filter in front of a large or remote table answers most misses without touching it."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "cuckoo-filter",
+      "difference": "A cuckoo filter stores a short fingerprint per item in buckets, so it can delete; a Bloom filter stores only shared bits and cannot."
+    },
+    {
+      "id": "set",
+      "difference": "A set stores its elements and answers membership exactly; a Bloom filter stores no elements and answers 'no' or 'maybe'."
+    },
+    {
+      "id": "count-min-sketch",
+      "difference": "Both hash an item to several cells; a count-min sketch keeps counters and estimates how often an item occurred, a Bloom filter keeps bits and only whether it might have."
+    }
+  ]
+}

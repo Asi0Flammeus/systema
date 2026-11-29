@@ -1,0 +1,93 @@
+{
+  "id": "linear-search",
+  "name": "Linear search",
+  "aliases": [
+    "sequential search",
+    "scan"
+  ],
+  "family": "searching-and-selection",
+  "level": "algorithm",
+  "tags": [
+    "search"
+  ],
+  "definition": "Examines the elements of a sequence one after another, from the first, and stops at the first one that matches the target value or predicate, returning its position (or a not-found marker after the last element). It needs no order on the data.",
+  "diagnosis": "It assumes nothing about the sequence: no sorting, no hashing, only an equality test or predicate. In exchange, each query costs O(n) in the worst case.",
+  "choose_when": "The sequence is small (tens of elements), unsorted and searched rarely, or the condition is an arbitrary predicate that no index can serve.",
+  "analogies": [
+    {
+      "title": "Looking for your coat on a rack",
+      "text": "You check the hangers one by one from the left until you see your coat; with no system to the rack, there is no shortcut.",
+      "breaks": "You can glance at several coats at once; the algorithm compares one element per step (SIMD versions do compare several)."
+    },
+    {
+      "title": "Reading a guest list for a name",
+      "text": "The doorman runs a finger down an unsorted list line by line and stops at the name or at the end of the page.",
+      "breaks": "A doorman may give up early from fatigue; the algorithm only says 'not found' after the very last entry."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function linearSearch<T>(a: readonly T[], match: (x: T) => boolean): number {\n  for (let i = 0; i < a.length; i++) {\n    if (match(a[i])) return i;\n  }\n  return -1;\n}\n\nconst temps = [18, 21, 25, 19, 30];\nconst firstHot = linearSearch(temps, (t) => t > 24); // 2\n\n// Built-ins doing the same scan:\nconst at = temps.indexOf(19);              // 3, by ===\nconst found = temps.find((t) => t > 26);   // 30, the element itself",
+      "check": "if (firstHot !== 2) throw new Error('hot ' + firstHot);\nif (at !== 3 || found !== 30) throw new Error('builtins');\nif (linearSearch(temps, (t) => t > 99) !== -1) throw new Error('missing');\nif (linearSearch([], () => true) !== -1) throw new Error('empty');"
+    },
+    {
+      "language": "python",
+      "code": "def linear_search(a, match) -> int:\n    for i, x in enumerate(a):\n        if match(x):\n            return i\n    return -1\n\n\ntemps = [18, 21, 25, 19, 30]\nfirst_hot = linear_search(temps, lambda t: t > 24)  # 2\n\n# list.index and the `in` operator scan the same way.\nat = temps.index(19)  # 3; raises ValueError when absent\nhas_30 = 30 in temps\nfirst = next((t for t in temps if t > 26), None)  # 30",
+      "check": "assert first_hot == 2 and at == 3 and has_30 and first == 30\nassert linear_search(temps, lambda t: t > 99) == -1\nassert linear_search([], lambda t: True) == -1"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C standard library",
+      "where": "memchr and strchr scan a byte buffer or string for the first byte equal to a value; glibc vectorises the scan but it stays linear."
+    },
+    {
+      "system": "JavaScript",
+      "where": "Array.prototype.indexOf, includes, find and findIndex walk the array from index 0 and stop at the first match."
+    },
+    {
+      "system": "Python",
+      "where": "list.index, list.__contains__ (the `in` operator on a list) and str.find for one character scan from the start."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The sequence walked from index 0 to the first match."
+    },
+    {
+      "term": "equality or predicate",
+      "role": "The only operation it needs on elements."
+    }
+  ],
+  "operations": [
+    {
+      "name": "find first match",
+      "time": "O(n)",
+      "note": "Worst case and unsuccessful search; on average n/2 comparisons for a present target at a uniform random position."
+    }
+  ],
+  "space": "O(1)",
+  "advantages": [
+    "Works on unsorted data and on any iterable, including linked lists and streams read once.",
+    "Accepts any predicate, not just equality with a key.",
+    "For a few dozen elements it beats binary search and hashing in practice: no setup, sequential memory access, predictable branches."
+  ],
+  "disadvantages": [
+    "O(n) per query: 1,000 lookups in 1 million elements cost about 10^9 comparisons where a hash set would cost about 1,000 hash probes.",
+    "An unsuccessful search always reads the whole sequence."
+  ],
+  "often_used_with": [
+    {
+      "id": "sliding-window",
+      "why": "A window scan is a linear pass that also carries state, instead of testing each element alone."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "binary-search",
+      "difference": "Binary search needs a sorted sequence and costs O(log n); linear search needs no order and costs O(n)."
+    }
+  ]
+}

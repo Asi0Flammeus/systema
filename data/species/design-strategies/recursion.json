@@ -1,0 +1,114 @@
+{
+  "id": "recursion",
+  "name": "Recursion",
+  "aliases": [
+    "recursive function"
+  ],
+  "family": "design-strategies",
+  "level": "pattern",
+  "tags": [
+    "technique",
+    "strategy"
+  ],
+  "definition": "A function that solves an instance of a problem by calling itself on one or more strictly smaller instances, with base cases answered directly. Each pending call keeps its own frame (arguments, locals, return point) on the call stack until the calls it made have returned.",
+  "diagnosis": "The function invokes itself and every chain of calls reaches a base case because some measure of the input strictly decreases. It names the mechanism only: how the problem is cut (in halves, by one element, by a choice) is what divide and conquer, backtracking or dynamic programming add.",
+  "choose_when": "The input is itself recursive (trees, nested lists, grammars, directory hierarchies) or the answer for n is defined from answers for smaller n, and the call depth stays well within the stack limit.",
+  "analogies": [
+    {
+      "title": "Nested Russian dolls",
+      "text": "To count the dolls, open the outer one and count the dolls inside it, plus one. The smallest solid doll is the base case, and every opening is a call on a strictly smaller doll.",
+      "breaks": "A doll holds a single inner doll; a recursive call may make several calls, as a tree has several children."
+    },
+    {
+      "title": "How many people are ahead of you?",
+      "text": "In a line, each person asks the one in front and answers that number plus one; the person at the front answers zero. Every asker waits, holding their question, until the answer comes back.",
+      "breaks": "Each waiting person is a stack frame: a line of a hundred thousand people would exhaust the stack long before it ran out of people."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Move = [from: string, to: string];\n\n// Towers of Hanoi: moving n disks is defined by moving n - 1 disks.\nfunction hanoi(\n  n: number, from: string, to: string, via: string,\n  moves: Move[] = [],\n): Move[] {\n  if (n === 0) return moves;          // base case: nothing to move\n  hanoi(n - 1, from, via, to, moves); // clear the smaller disks away\n  moves.push([from, to]);             // move the largest disk\n  hanoi(n - 1, via, to, from, moves); // stack the smaller disks on it\n  return moves;\n}\n\nconst plan = hanoi(3, \"A\", \"C\", \"B\");\n// 7 moves: A->C, A->B, C->B, A->C, B->A, B->C, A->C",
+      "check": "const pegs: Record<string, number[]> = { A: [5, 4, 3, 2, 1], B: [], C: [] };\nconst moves = hanoi(5, \"A\", \"C\", \"B\");\nif (moves.length !== 31) throw new Error(\"2^n - 1 moves expected\");\nfor (const [f, t] of moves) {\n  const disk = pegs[f].pop();\n  if (disk === undefined) throw new Error(\"empty peg\");\n  const top = pegs[t][pegs[t].length - 1];\n  if (top !== undefined && top < disk) throw new Error(\"big on small\");\n  pegs[t].push(disk);\n}\nif (pegs.C.join() !== \"5,4,3,2,1\") throw new Error(\"not solved\");\nif (plan.map(([f, t]) => f + t).join() !== \"AC,AB,CB,AC,BA,BC,AC\") {\n  throw new Error(\"plan \" + plan);\n}"
+    },
+    {
+      "language": "python",
+      "code": "import sys\nfrom collections.abc import Iterator\n\n\ndef hanoi(n: int, src: str, dst: str, via: str) -> Iterator[tuple]:\n    if n == 0:  # base case\n        return\n    yield from hanoi(n - 1, src, via, dst)\n    yield (src, dst)\n    yield from hanoi(n - 1, via, dst, src)\n\n\nmoves = list(hanoi(3, \"A\", \"C\", \"B\"))\n\n# CPython does no tail-call elimination and caps the call depth.\nlimit = sys.getrecursionlimit()  # 1000 unless changed",
+      "check": "assert moves == [(\"A\", \"C\"), (\"A\", \"B\"), (\"C\", \"B\"), (\"A\", \"C\"),\n                 (\"B\", \"A\"), (\"B\", \"C\"), (\"A\", \"C\")]\nassert sum(1 for _ in hanoi(10, \"A\", \"C\", \"B\")) == 2 ** 10 - 1\n\n\ndef depth(n: int) -> int:\n    return 0 if n == 0 else 1 + depth(n - 1)\n\n\ntry:\n    depth(limit + 10)\n    raise AssertionError(\"expected RecursionError\")\nexcept RecursionError:\n    pass"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "CPython",
+      "where": "sys.getrecursionlimit() is 1000 by default and exceeding it raises RecursionError; the interpreter performs no tail-call elimination."
+    },
+    {
+      "system": "Scheme",
+      "where": "R7RS requires proper tail calls, so a tail-recursive loop runs in constant stack space and is the language's iteration construct."
+    },
+    {
+      "system": "Go",
+      "where": "The go/parser package is a hand-written recursive descent parser: each grammar production is a method that calls the methods of its subproductions."
+    },
+    {
+      "system": "V8",
+      "where": "Too deep a chain of calls throws RangeError: Maximum call stack size exceeded, since every pending call holds a frame."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "stack",
+      "role": "The call stack holds one frame per pending call; its size bounds the depth."
+    },
+    {
+      "term": "term:function call",
+      "role": "Pushes a frame with arguments and the return point, pops it on return."
+    },
+    {
+      "term": "term:base case",
+      "role": "An input answered without a further call, which ends every chain."
+    }
+  ],
+  "operations": [
+    {
+      "name": "towers of Hanoi with n disks",
+      "time": "O(2^n)",
+      "note": "Exactly 2^n - 1 moves, at a depth of n frames."
+    }
+  ],
+  "space": "O(d) stack frames, d the deepest chain of pending calls",
+  "advantages": [
+    "The code mirrors a recursive definition, so correctness follows by induction on the decreasing measure.",
+    "State that a loop would keep in an explicit stack lives implicitly in the frames.",
+    "Natural for recursive inputs: a tree traversal is two calls, where the loop form needs a stack and a visited flag."
+  ],
+  "disadvantages": [
+    "Depth is bounded by the stack: CPython stops at 1000 frames by default, so recursing over a 100000-node linked list fails.",
+    "Each call pays frame setup and teardown, slower than the equivalent loop in most runtimes without tail-call elimination.",
+    "Naive recursion over overlapping subproblems is exponential: fib(n) by its definition makes about 1.6^n calls."
+  ],
+  "often_used_with": [
+    {
+      "id": "memoization",
+      "why": "Caching results by argument removes the repeated calls of overlapping subproblems."
+    },
+    {
+      "id": "stack",
+      "why": "Replacing the call stack with an explicit stack turns the recursion into a loop with no depth limit."
+    },
+    {
+      "id": "divide-and-conquer",
+      "why": "Divide and conquer is usually written as recursion on the parts."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "divide-and-conquer",
+      "difference": "Recursion is the mechanism of a function calling itself; divide and conquer is a strategy of splitting into independent fractions and combining, often recursive but also written as loops (bottom-up merge sort)."
+    },
+    {
+      "id": "backtracking",
+      "difference": "Backtracking uses recursion to try a choice, explore, and undo it on failure; recursion by itself carries no notion of choice, pruning or undo."
+    }
+  ]
+}

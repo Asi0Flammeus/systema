@@ -1,0 +1,109 @@
+{
+  "id": "pipeline",
+  "name": "Pipeline",
+  "aliases": [
+    "pipes and filters",
+    "processing pipeline"
+  ],
+  "family": "dataflow-shapes",
+  "level": "pattern",
+  "tags": [
+    "dataflow",
+    "composition"
+  ],
+  "definition": "A linear chain of stages in which each stage consumes the output of the previous one and produces the input of the next, so data flows one way from a source to a sink. Stages share nothing but the items they pass, and with a buffer between them they can work on different items at the same time.",
+  "diagnosis": "Stages are independent and connected only by their data, in a fixed order, one direction: every item that survives a stage goes on to the next, and no stage calls back into an earlier one or sees the final result.",
+  "choose_when": "A job decomposes into ordered transformations applied to every item of a stream, and you want to add, remove or parallelize stages without the stages knowing each other.",
+  "analogies": [
+    {
+      "title": "Assembly line",
+      "text": "Each station (stage) does one operation on the car in front of it and passes it down the belt (the connection); while station 3 paints car 1, station 2 fits doors on car 2, so stations work in parallel on different items.",
+      "breaks": "A car never comes back to an earlier station; real lines have rework loops that a pure pipeline does not."
+    },
+    {
+      "title": "Water treatment plant",
+      "text": "Raw water (the source) passes through screens, settling tanks and filters in a fixed order (stages), each removing one kind of impurity, and leaves as drinking water (the sink); a tank knows only the pipe feeding it.",
+      "breaks": "Water is continuous; a software pipeline moves discrete items and can drop or split them."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Stage = (input: Iterable<string>) => Iterable<string>;\n\nfunction pipeline(...stages: Stage[]): Stage {\n  return (input) => stages.reduce((data, stage) => stage(data), input);\n}\n\nfunction* trim(lines: Iterable<string>): Iterable<string> {\n  for (const line of lines) yield line.trim();\n}\n\nfunction* dropEmpty(lines: Iterable<string>): Iterable<string> {\n  for (const line of lines) if (line !== \"\") yield line;\n}\n\nfunction* upper(lines: Iterable<string>): Iterable<string> {\n  for (const line of lines) yield line.toUpperCase();\n}\n\nconst clean = pipeline(trim, dropEmpty, upper);\nconst out = [...clean([\"  a \", \"\", \" b\"])]; // [\"A\", \"B\"]",
+      "check": "if (out.join() !== \"A,B\") throw new Error(\"pipeline output: \" + out);\nconst trace: string[] = [];\nfunction* source(): Iterable<string> {\n  for (const s of [\"x\", \"y\"]) { trace.push(\"read \" + s); yield s; }\n}\nfunction* sink(lines: Iterable<string>): Iterable<string> {\n  for (const l of lines) { trace.push(\"got \" + l); yield l; }\n}\n[...pipeline(upper, sink)(source())];\nif (trace.join() !== \"read x,got X,read y,got Y\")\n  throw new Error(\"items should flow one at a time: \" + trace);",
+      "note": "Generator stages make the pipeline lazy: one item travels the whole chain before the next is read."
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Callable, Iterable, Iterator\nfrom functools import reduce\n\nStage = Callable[[Iterable[str]], Iterator[str]]\n\n\ndef pipeline(*stages: Stage) -> Callable[[Iterable[str]], Iterable[str]]:\n    def run(data: Iterable[str]) -> Iterable[str]:\n        return reduce(lambda acc, stage: stage(acc), stages, data)\n    return run\n\n\ndef strip(lines: Iterable[str]) -> Iterator[str]:\n    return (line.strip() for line in lines)\n\n\ndef drop_empty(lines: Iterable[str]) -> Iterator[str]:\n    return (line for line in lines if line)\n\n\ndef upper(lines: Iterable[str]) -> Iterator[str]:\n    return (line.upper() for line in lines)\n\n\nclean = pipeline(strip, drop_empty, upper)\nout = list(clean([\"  a \", \"\", \" b\"]))  # [\"A\", \"B\"]",
+      "check": "assert out == [\"A\", \"B\"], out\ntrace = []\ndef source():\n    for s in [\"x\", \"y\"]:\n        trace.append(\"read \" + s)\n        yield s\ndef sink(lines):\n    for line in lines:\n        trace.append(\"got \" + line)\n        yield line\nlist(pipeline(upper, sink)(source()))\nassert trace == [\"read x\", \"got X\", \"read y\", \"got Y\"], trace"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Unix shells",
+      "where": "cmd1 | cmd2 connects the standard output of one process to the standard input of the next through a pipe(2); the processes run concurrently and the kernel buffer between them applies backpressure."
+    },
+    {
+      "system": "Node.js",
+      "where": "stream.pipeline() in node:stream chains a readable, any number of transform streams and a writable, forwarding errors and destroying every stream when one fails."
+    },
+    {
+      "system": "Go",
+      "where": "The Go blog article 'Go Concurrency Patterns: Pipelines and cancellation' defines a pipeline as stages, each a group of goroutines, connected by channels."
+    },
+    {
+      "system": "GStreamer",
+      "where": "A GstPipeline links source, filter and sink elements through pads; buffers flow downstream from element to element."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "function composition",
+      "role": "The pipeline is the composition of its stages, applied left to right."
+    },
+    {
+      "id": "generator",
+      "role": "Lazy stages that pull one item at a time from the stage before them."
+    },
+    {
+      "id": "queue",
+      "role": "A bounded buffer between two concurrent stages lets each run at its own pace."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "Stages can be tested, reused and reordered in isolation, because their only contract is the item type they accept and emit.",
+    "With buffers between stages, throughput is set by the slowest stage rather than by the sum of all stage times.",
+    "A lazy pipeline holds only the items in flight, so it processes inputs larger than memory."
+  ],
+  "disadvantages": [
+    "Latency for one item is the sum of all stage latencies plus every hand-off between them.",
+    "A stage that needs to see all items (sort, group by) blocks the stream until its input ends.",
+    "Errors and cancellation must be propagated by hand across every stage, or a failed sink leaves upstream stages running."
+  ],
+  "often_used_with": [
+    {
+      "id": "generator",
+      "why": "Generators are the usual way to write lazy, pull-driven pipeline stages in a single thread."
+    },
+    {
+      "id": "producer-consumer",
+      "why": "Each link between two concurrent stages is a producer-consumer pair over a bounded buffer."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "middleware",
+      "difference": "A pipeline stage hands its output on and is done; a middleware layer calls the rest of the chain itself, sees its result on the way back, and can skip it."
+    },
+    {
+      "id": "map-filter-reduce",
+      "difference": "Map, filter and reduce are three specific stateless combinators; a pipeline is any chain of stages, which may hold state, batch, or run in separate processes."
+    },
+    {
+      "id": "chain-of-responsibility",
+      "difference": "In a chain of responsibility a request stops at the first handler that takes it; in a pipeline every item goes through every stage."
+    }
+  ]
+}

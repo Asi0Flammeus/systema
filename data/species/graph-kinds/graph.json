@@ -1,0 +1,135 @@
+{
+  "id": "graph",
+  "name": "Graph",
+  "aliases": [
+    "network"
+  ],
+  "family": "graph-kinds",
+  "level": "abstract",
+  "definition": "An abstract type made of a set of vertices and a set of edges, each edge joining a pair of vertices; edges are directed (ordered pairs) or undirected, and may carry weights or labels. Its contract: add and remove vertices and edges, test whether u-v is an edge, and list the neighbours of a vertex.",
+  "diagnosis": "Arbitrary pairwise links with no constraint: a vertex may have any number of neighbours and paths may return to their start. Trees, DAGs and state machines are graphs plus a constraint, and adjacency lists or matrices are ways to store one.",
+  "choose_when": "You model a relation in which one entity links to many others and links can form cycles (roads, networks, social follows, call graphs, dependencies that may loop) and you need traversals, paths or connectivity over it.",
+  "analogies": [
+    {
+      "title": "Road map",
+      "text": "Towns are vertices, roads are edges, one-way streets are directed edges and road lengths are weights. 'Which towns can I reach from Lyon' is a traversal.",
+      "breaks": "A map places towns at positions; a graph has no geometry, and two very different drawings can be the same graph."
+    },
+    {
+      "title": "Handshakes at a party",
+      "text": "Guests are vertices and each handshake is an undirected edge between two guests. Asking whether two guests are linked through a chain of handshakes is a connectivity question.",
+      "breaks": "A handshake happens once; a graph edge can carry a weight, a direction or a label, and multigraphs allow repeated edges."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// The contract, and one representation behind it (adjacency sets).\ninterface Graph<V> {\n  addVertex(v: V): void;\n  addEdge(u: V, v: V): void;\n  removeEdge(u: V, v: V): void;\n  hasEdge(u: V, v: V): boolean;\n  neighbours(v: V): Iterable<V>;\n  vertices(): Iterable<V>;\n}\n\nclass AdjacencySetGraph<V> implements Graph<V> {\n  private adj = new Map<V, Set<V>>();\n  constructor(private directed = false) {}\n\n  addVertex(v: V): void {\n    if (!this.adj.has(v)) this.adj.set(v, new Set());\n  }\n  addEdge(u: V, v: V): void {\n    this.addVertex(u);\n    this.addVertex(v);\n    this.adj.get(u)!.add(v);\n    if (!this.directed) this.adj.get(v)!.add(u);\n  }\n  removeEdge(u: V, v: V): void {\n    this.adj.get(u)?.delete(v);\n    if (!this.directed) this.adj.get(v)?.delete(u);\n  }\n  hasEdge(u: V, v: V): boolean {\n    return this.adj.get(u)?.has(v) ?? false;\n  }\n  neighbours(v: V): Iterable<V> {\n    return this.adj.get(v) ?? [];\n  }\n  vertices(): Iterable<V> {\n    return this.adj.keys();\n  }\n}\n\n// Written once against the contract, so it works for any layout.\nfunction reachable<V>(g: Graph<V>, start: V): Set<V> {\n  const seen = new Set([start]);\n  const stack = [start];\n  while (stack.length) {\n    for (const w of g.neighbours(stack.pop()!)) {\n      if (!seen.has(w)) {\n        seen.add(w);\n        stack.push(w);\n      }\n    }\n  }\n  return seen;\n}",
+      "check": "const g = new AdjacencySetGraph<string>();\ng.addEdge('a', 'b'); g.addEdge('b', 'c'); g.addEdge('c', 'a'); g.addEdge('d', 'e');\nif (!g.hasEdge('b', 'a')) throw new Error('undirected edge should go both ways');\nif ([...reachable(g, 'a')].sort().join() !== 'a,b,c') throw new Error('reach a');\ng.removeEdge('a', 'b');\nif (g.hasEdge('a', 'b') || g.hasEdge('b', 'a')) throw new Error('remove');\nconst d = new AdjacencySetGraph<number>(true);\nd.addEdge(1, 2); d.addEdge(2, 3);\nif (d.hasEdge(2, 1)) throw new Error('directed edge reversed');\nif (reachable(d, 3).size !== 1 || reachable(d, 1).size !== 3) throw new Error('directed reach');\nif ([...g.vertices()].length !== 5) throw new Error('vertex count');"
+    },
+    {
+      "language": "python",
+      "code": "from collections import defaultdict\nfrom typing import Hashable, Iterable\n\n\nclass Graph:\n    \"\"\"Undirected graph over hashable vertices, stored as adjacency sets.\"\"\"\n\n    def __init__(self, edges: Iterable[tuple[Hashable, Hashable]] = ()):\n        self.adj: defaultdict[Hashable, set] = defaultdict(set)\n        for u, v in edges:\n            self.add_edge(u, v)\n\n    def add_edge(self, u: Hashable, v: Hashable) -> None:\n        self.adj[u].add(v)\n        self.adj[v].add(u)\n\n    def has_edge(self, u: Hashable, v: Hashable) -> bool:\n        return v in self.adj.get(u, ())\n\n    def neighbours(self, v: Hashable) -> set:\n        return self.adj.get(v, set())\n\n    def components(self) -> list[set]:\n        \"\"\"Connected components, found with the contract only.\"\"\"\n        seen: set = set()\n        parts = []\n        for start in list(self.adj):\n            if start in seen:\n                continue\n            part, stack = {start}, [start]\n            while stack:\n                for w in self.neighbours(stack.pop()) - part:\n                    part.add(w)\n                    stack.append(w)\n            seen |= part\n            parts.append(part)\n        return parts",
+      "check": "g = Graph([(1, 2), (2, 3), (3, 1), (4, 5)])\nassert g.has_edge(2, 1) and not g.has_edge(1, 4)\nassert sorted(map(sorted, g.components())) == [[1, 2, 3], [4, 5]]\nassert g.neighbours(9) == set()"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Boost Graph Library",
+      "where": "Graph concepts (IncidenceGraph, AdjacencyGraph, VertexListGraph, EdgeListGraph) state the contract; adjacency_list and adjacency_matrix are models of it, and algorithms are written against the concepts."
+    },
+    {
+      "system": "NetworkX",
+      "where": "networkx.Graph, DiGraph, MultiGraph and MultiDiGraph expose add_edge, has_edge and neighbors over a dict-of-dicts adjacency."
+    },
+    {
+      "system": "Neo4j",
+      "where": "The property graph model: nodes and directed, typed relationships, both carrying key-value properties, queried with Cypher."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "set",
+      "role": "The vertex set, and in the layout shown the neighbour set of each vertex."
+    },
+    {
+      "id": "map",
+      "role": "Associates each vertex with its neighbour collection."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "adjacency-list",
+      "role": "Per-vertex neighbour collections: the default for sparse graphs, O(V + E) space."
+    },
+    {
+      "id": "adjacency-matrix",
+      "role": "A V by V grid: O(1) edge test at O(V^2) space, suited to dense graphs."
+    },
+    {
+      "id": "edge-list",
+      "role": "A flat sequence of edges with no index by vertex: the layout for files and for algorithms that sort edges."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add vertex",
+      "time": "O(1)",
+      "note": "Costs depend on the representation; these are for hash-based adjacency sets."
+    },
+    {
+      "name": "add or remove edge",
+      "time": "O(1)",
+      "note": "Average, adjacency sets."
+    },
+    {
+      "name": "test edge u-v",
+      "time": "O(1)",
+      "note": "Average with adjacency sets; O(deg u) with adjacency lists, O(1) worst case with a matrix."
+    },
+    {
+      "name": "list neighbours of v",
+      "time": "O(deg v)",
+      "note": "O(V) with an adjacency matrix."
+    },
+    {
+      "name": "traverse from a vertex",
+      "time": "O(V + E)"
+    }
+  ],
+  "space": "O(V + E) with adjacency sets or lists; O(V^2) with a matrix",
+  "advantages": [
+    "Algorithms written against the contract (BFS, Dijkstra, components) run on any representation.",
+    "Expresses many-to-many relations with cycles, which trees and sequences cannot.",
+    "Directed, weighted and labelled variants share the same operations."
+  ],
+  "disadvantages": [
+    "The contract fixes no costs: the same edge test is O(1) on a matrix and O(deg u) on a list, so complexity claims need the representation.",
+    "Many problems on general graphs are NP-hard (Hamiltonian path, colouring, max clique) where the same problem on trees or DAGs is polynomial.",
+    "Self-loops, parallel edges and direction must be decided explicitly, and libraries disagree on the defaults."
+  ],
+  "often_used_with": [
+    {
+      "id": "breadth-first-search",
+      "why": "The basic traversal for unweighted shortest paths and levels."
+    },
+    {
+      "id": "depth-first-search",
+      "why": "The basic traversal for reachability, cycles and components."
+    },
+    {
+      "id": "dijkstra",
+      "why": "Shortest paths when edges carry non-negative weights."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "adjacency-list",
+      "difference": "A graph is the contract (vertices, edges, their operations); an adjacency list is one memory layout that implements it."
+    },
+    {
+      "id": "directed-acyclic-graph",
+      "difference": "A DAG is a directed graph that forbids directed cycles; a general graph allows them, so topological order and linear-time longest paths are not available."
+    }
+  ]
+}

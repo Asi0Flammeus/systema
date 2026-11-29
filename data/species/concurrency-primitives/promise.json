@@ -1,0 +1,117 @@
+{
+  "id": "promise",
+  "name": "Promise",
+  "aliases": [
+    "future",
+    "deferred",
+    "eventual value"
+  ],
+  "family": "concurrency-primitives",
+  "level": "pattern",
+  "tags": [
+    "async",
+    "concurrency"
+  ],
+  "definition": "An object standing for the result of an operation that may not have finished: it starts pending and settles exactly once, fulfilled with a value or rejected with an error, and every callback attached to it runs once after settlement, even if it was attached later. Some libraries split it into a read end (future) and a write end (promise).",
+  "diagnosis": "Single assignment with memory: one settlement, never changed, and late subscribers still get it; then() returns a new promise, so results and errors chain.",
+  "choose_when": "A function must return now a result that will exist later, and callers need to combine, chain or wait on such results without nested callbacks.",
+  "analogies": [
+    {
+      "title": "Restaurant pager",
+      "text": "At the counter you get a pager (the promise) instead of food; it buzzes once (settles) when the order is ready or the kitchen says it is out (rejection), and you can do other things meanwhile.",
+      "breaks": "A pager is useless after it buzzes; a promise keeps its value, and anyone who asks later gets it at once."
+    },
+    {
+      "title": "Claim ticket at a cloakroom",
+      "text": "The ticket (promise) stands for a coat you will get back later; whoever holds a copy can redeem it, and redeeming twice gives the same coat.",
+      "breaks": "A coat is handed over once; a promise hands the same value to every callback."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Settled<T> =\n  | { kind: \"pending\" }\n  | { kind: \"ok\"; value: T }\n  | { kind: \"error\"; reason: unknown };\n\nclass Eventual<T> {\n  private state: Settled<T> = { kind: \"pending\" };\n  private waiting: (() => void)[] = [];\n\n  resolve(value: T): void { this.settle({ kind: \"ok\", value }); }\n  reject(reason: unknown): void { this.settle({ kind: \"error\", reason }); }\n\n  private settle(state: Settled<T>): void {\n    if (this.state.kind !== \"pending\") return; // settles exactly once\n    this.state = state;\n    for (const run of this.waiting.splice(0)) queueMicrotask(run);\n  }\n\n  then<U>(ok: (v: T) => U, fail?: (e: unknown) => U): Eventual<U> {\n    const next = new Eventual<U>();\n    const run = () => {\n      const s = this.state;\n      try {\n        if (s.kind === \"ok\") next.resolve(ok(s.value));\n        else if (s.kind === \"error\" && fail) next.resolve(fail(s.reason));\n        else if (s.kind === \"error\") next.reject(s.reason);\n      } catch (error) {\n        next.reject(error);\n      }\n    };\n    if (this.state.kind === \"pending\") this.waiting.push(run);\n    else queueMicrotask(run);\n    return next;\n  }\n}",
+      "check": "const p = new Eventual<number>();\nconst seen: number[] = [];\np.then((v) => seen.push(v));\np.resolve(21); p.resolve(99); p.reject(\"late\");\np.then((v) => seen.push(v * 2));\nconst failed = new Eventual<number>();\nconst msgs: string[] = [];\nfailed.then((v) => v + 1)\n  .then((v) => msgs.push(\"ok \" + v), (e) => msgs.push(\"caught \" + e));\nfailed.reject(\"boom\");\nif (seen.length !== 0) throw new Error(\"callbacks must be asynchronous\");\nawait new Promise((r) => setTimeout(r, 0));\nif (seen.join() !== \"21,42\") throw new Error(\"seen \" + seen);\nif (msgs.join() !== \"caught boom\") throw new Error(\"msgs \" + msgs);",
+      "note": "Omits adopting a returned promise (thenable assimilation) that the Promises/A+ spec requires; the built-in Promise does it."
+    },
+    {
+      "language": "python",
+      "code": "import asyncio\n\n\nasync def main() -> list[str]:\n    loop = asyncio.get_running_loop()\n    fut: asyncio.Future[str] = loop.create_future()\n    log: list[str] = []\n    fut.add_done_callback(lambda f: log.append(\"cb \" + f.result()))\n    loop.call_soon(fut.set_result, \"ready\")  # settle later\n    log.append(\"await \" + await fut)  # suspends until settled\n    log.append(\"again \" + await fut)  # settled: returns at once\n    return log\n\n\nlog = asyncio.run(main())",
+      "check": "assert log == [\"cb ready\", \"await ready\", \"again ready\"], log\nasync def twice():\n    f = asyncio.get_running_loop().create_future()\n    f.set_result(1)\n    try:\n        f.set_result(2)\n    except asyncio.InvalidStateError:\n        return f.result()\nassert asyncio.run(twice()) == 1"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "JavaScript",
+      "where": "Promise (ES2015), whose then semantics follow the Promises/A+ specification; reactions run as microtasks, and async/await is built on it."
+    },
+    {
+      "system": "Python",
+      "where": "asyncio.Future (awaitable, resolved by set_result or set_exception, InvalidStateError on a second set) and concurrent.futures.Future for threads."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.concurrent.CompletableFuture (Java 8), with complete(), thenApply and thenCompose."
+    },
+    {
+      "system": "C++",
+      "where": "std::promise is the write end and std::future the read end of one shared state; set_value twice throws promise_already_satisfied."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "finite-state-machine",
+      "role": "Pending, fulfilled or rejected, with only the transitions out of pending."
+    },
+    {
+      "id": "queue",
+      "role": "Callbacks registered while pending, run in order on settlement."
+    },
+    {
+      "term": "microtask queue",
+      "role": "Callbacks run after the current code, never synchronously inside then or resolve."
+    }
+  ],
+  "operations": [
+    {
+      "name": "then / await",
+      "time": "O(1)",
+      "note": "Registers one callback and allocates the chained promise."
+    },
+    {
+      "name": "resolve or reject",
+      "time": "O(k)",
+      "note": "k callbacks attached so far are queued."
+    }
+  ],
+  "advantages": [
+    "Errors propagate down a then chain to the first handler, like exceptions through a call stack.",
+    "Results compose: all, race and any combine many pending operations without shared counters.",
+    "Late subscribers are served correctly, so there is no race between starting an operation and attaching a handler."
+  ],
+  "disadvantages": [
+    "It carries exactly one value; a stream of results needs another abstraction.",
+    "Eager in JavaScript: the work starts when the promise is created, and it cannot be cancelled through the promise itself.",
+    "A rejection nobody handles is easy to lose; runtimes only report it as an unhandled rejection after the fact."
+  ],
+  "often_used_with": [
+    {
+      "id": "event-loop",
+      "why": "The loop runs the callbacks that settle promises and drains their reactions as microtasks."
+    },
+    {
+      "id": "worker-pool",
+      "why": "Submitting a task to a pool returns a future that settles when a worker finishes it."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "observer",
+      "difference": "An observer is notified of every change and late subscribers miss past ones; a promise settles once and replays that one result to any later subscriber."
+    },
+    {
+      "id": "generator",
+      "difference": "A generator yields many values, each computed when pulled; a promise delivers one value, pushed when it is ready."
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "id": "debounce",
+  "name": "Debounce",
+  "aliases": [
+    "debouncing"
+  ],
+  "family": "resilience-patterns",
+  "level": "pattern",
+  "tags": [
+    "rate-limiting",
+    "ui",
+    "technique",
+    "resilience"
+  ],
+  "definition": "Wrapping a function so that a burst of calls produces a single invocation once the calls have stopped for a given quiet interval: every call restarts the timer, and the last call's arguments are used (trailing edge). A leading-edge variant runs on the first call and ignores the rest of the burst.",
+  "diagnosis": "It fires once per burst, after silence: calls spaced closer than the interval keep postponing it, so a steady stream never fires (unless a maximum wait is added). A throttle, by contrast, fires at regular intervals during the stream.",
+  "choose_when": "An event fires in rapid bursts (keystrokes, window resizes, file saves) and only the state after the burst matters, such as searching once the user stops typing.",
+  "analogies": [
+    {
+      "title": "Elevator doors",
+      "text": "The doors close a few seconds after the last person enters (quiet interval); every new passenger stepping in restarts the wait, so the lift leaves once, after the burst.",
+      "breaks": "Elevators stop waiting after a while; trailing debounce without a maximum wait can be postponed forever."
+    },
+    {
+      "title": "Mechanical switch contacts",
+      "text": "A pressed switch bounces, making and breaking contact several times in a few milliseconds; the circuit reports one press only after the signal has been stable for a set time.",
+      "breaks": "Hardware debouncing samples a level; software debounce counts calls and keeps the last arguments."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Timers = {\n  set: (fn: () => void, ms: number) => number;\n  clear: (id: number) => void;\n};\n\nfunction debounce<A extends unknown[]>(\n  fn: (...args: A) => void,\n  waitMs: number,\n  timers: Timers,\n): (...args: A) => void {\n  let pending: number | undefined;\n  return (...args: A) => {\n    if (pending !== undefined) timers.clear(pending);\n    pending = timers.set(() => {\n      pending = undefined;\n      fn(...args); // only the last call's arguments survive\n    }, waitMs);\n  };\n}",
+      "check": "class FakeTimers {\n  now = 0; private seq = 0;\n  private jobs = new Map<number, { at: number; fn: () => void }>();\n  set = (fn: () => void, ms: number) => {\n    this.jobs.set(++this.seq, { at: this.now + ms, fn }); return this.seq;\n  };\n  clear = (id: number) => { this.jobs.delete(id); };\n  advance(ms: number) {\n    this.now += ms;\n    for (const [id, j] of [...this.jobs]) {\n      if (j.at <= this.now) { this.jobs.delete(id); j.fn(); }\n    }\n  }\n}\nconst clock = new FakeTimers();\nconst seen: string[] = [];\nconst search = debounce((q: string) => seen.push(q), 300, clock);\nsearch(\"c\"); clock.advance(100); search(\"ca\"); clock.advance(100);\nsearch(\"cat\"); clock.advance(299);\nif (seen.length !== 0) throw new Error(\"fired during the burst\");\nclock.advance(1);\nif (seen.join() !== \"cat\") throw new Error(\"seen \" + seen);\nsearch(\"dog\"); clock.advance(300);\nif (seen.join() !== \"cat,dog\") throw new Error(\"second burst \" + seen);",
+      "note": "Timers are injected; in a browser pass { set: (f, ms) => window.setTimeout(f, ms), clear: (id) => window.clearTimeout(id) }."
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Callable\nfrom typing import Any, Protocol\n\n\nclass Handle(Protocol):\n    def cancel(self) -> None: ...\n\n\nSchedule = Callable[[float, Callable[[], None]], Handle]\n\n\ndef debounce(fn: Callable[..., None], wait: float,\n             call_later: Schedule) -> Callable[..., None]:\n    pending: Handle | None = None\n\n    def debounced(*args: Any) -> None:\n        nonlocal pending\n        if pending is not None:\n            pending.cancel()  # restart the quiet interval\n        pending = call_later(wait, lambda: fn(*args))\n\n    return debounced\n\n\n# With asyncio: debounce(save, 0.5, loop.call_later)",
+      "check": "class FakeLoop:\n    def __init__(self):\n        self.now, self.jobs = 0.0, []\n    def call_later(self, delay, fn):\n        job = {\"at\": self.now + delay, \"fn\": fn, \"live\": True}\n        self.jobs.append(job)\n        class H:\n            def cancel(self_inner):\n                job[\"live\"] = False\n        return H()\n    def advance(self, dt):\n        self.now += dt\n        for job in list(self.jobs):\n            if job[\"live\"] and job[\"at\"] <= self.now:\n                job[\"live\"] = False\n                job[\"fn\"]()\nloop = FakeLoop()\nseen = []\nsave = debounce(seen.append, 0.5, loop.call_later)\nsave(\"a\"); loop.advance(0.2); save(\"ab\"); loop.advance(0.4)\nassert seen == [], seen\nloop.advance(0.1)\nassert seen == [\"ab\"], seen"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Lodash",
+      "where": "_.debounce(func, wait, { leading, trailing, maxWait }); with maxWait set it also fires during a long burst, and _.throttle is built on it."
+    },
+    {
+      "system": "RxJS",
+      "where": "The debounceTime(dueTime) operator emits a value only after dueTime has passed without another source emission."
+    },
+    {
+      "system": "Keyboard firmware",
+      "where": "Key matrix scanners in keyboard firmware such as QMK report a key change only after it has been stable for a debounce interval, filtering contact bounce."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "timer",
+      "role": "One pending timeout per debounced function, cancelled and rearmed on each call."
+    },
+    {
+      "term": "closure",
+      "role": "Keeps the pending timer handle and the latest arguments between calls."
+    }
+  ],
+  "operations": [
+    {
+      "name": "call",
+      "time": "O(1)",
+      "note": "Cancel and reschedule one timer; O(log t) if the timer store is a heap."
+    }
+  ],
+  "advantages": [
+    "Turns n calls in a burst into one execution, cutting work such as network requests by the burst length.",
+    "The single execution sees the final state, so intermediate states are never processed.",
+    "State is one timer handle per debounced function."
+  ],
+  "disadvantages": [
+    "Adds the full quiet interval as latency to every burst, even a burst of one call.",
+    "A continuous stream of calls postpones execution indefinitely unless a maximum wait is configured.",
+    "Arguments of all calls but the last are dropped, which is wrong when each call carries data that must be kept."
+  ],
+  "often_used_with": [
+    {
+      "id": "event-loop",
+      "why": "Debounce is built on the loop's timers and cancels and reschedules one of them per call."
+    },
+    {
+      "id": "observer",
+      "why": "Change notifications from an observed subject are debounced so a burst of updates triggers one re-render or save."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "token-bucket",
+      "difference": "A token bucket admits calls up to a rate and refuses the excess; debounce admits no call during the burst and runs exactly one after it."
+    },
+    {
+      "id": "retry-with-backoff",
+      "difference": "Backoff waits before repeating one failed call; debounce waits for calls to stop, then runs one of many."
+    }
+  ]
+}

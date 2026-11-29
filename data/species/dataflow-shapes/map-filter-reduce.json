@@ -1,0 +1,119 @@
+{
+  "id": "map-filter-reduce",
+  "name": "Map, filter and reduce",
+  "aliases": [
+    "map/filter/fold",
+    "higher-order collection operations"
+  ],
+  "family": "dataflow-shapes",
+  "level": "pattern",
+  "tags": [
+    "functional",
+    "higher-order-function",
+    "dataflow"
+  ],
+  "definition": "Processing a collection by passing functions to three operations instead of writing a loop: map applies a function to every element and keeps the results in order, filter keeps the elements for which a predicate is true, and reduce (fold) combines all elements into one value with a binary function and an initial accumulator.",
+  "diagnosis": "The loop is owned by the collection operation and the caller supplies only per-element functions without shared mutable state; map preserves length, filter preserves elements, and reduce is the only step that carries state, in an explicit accumulator.",
+  "choose_when": "A computation over a whole collection is a per-element transformation, a selection and an aggregation, and you want each step stated separately and safe to run lazily or in parallel.",
+  "analogies": [
+    {
+      "title": "Sorting the post",
+      "text": "A clerk stamps every letter (map), throws out the ones without an address (filter), then counts the remaining postage into one total on a tally sheet (reduce, with the sheet as accumulator).",
+      "breaks": "A clerk can stamp and check in one pass; the code may also fuse the steps, but each step is still defined on its own."
+    },
+    {
+      "title": "Juicing oranges",
+      "text": "Peel each orange (map), discard the rotten ones (filter), and pour every glass into one jug that starts empty (reduce with an initial value).",
+      "breaks": "Pouring is order-insensitive; reduce with a non-associative function (subtraction) depends on order."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Order = { item: string; qty: number; price: number };\n\nconst orders: Order[] = [\n  { item: \"pen\", qty: 3, price: 2 },\n  { item: \"ink\", qty: 0, price: 9 },\n  { item: \"pad\", qty: 2, price: 5 },\n];\n\nconst total = orders\n  .filter((o) => o.qty > 0)\n  .map((o) => o.qty * o.price)\n  .reduce((sum, amount) => sum + amount, 0); // 16\n\n// reduce itself: a left fold with an explicit accumulator\nfunction fold<T, A>(xs: T[], f: (acc: A, x: T) => A, init: A): A {\n  let acc = init;\n  for (const x of xs) acc = f(acc, x);\n  return acc;\n}",
+      "check": "if (total !== 16) throw new Error(\"total \" + total);\nif (fold([1, 2, 3], (a, x) => a * 10 + x, 0) !== 123)\n  throw new Error(\"fold must go left to right\");\nif (fold<number, number>([], (a, x) => a + x, 7) !== 7)\n  throw new Error(\"empty fold returns the initial value\");"
+    },
+    {
+      "language": "python",
+      "code": "from functools import reduce\n\norders = [(\"pen\", 3, 2), (\"ink\", 0, 9), (\"pad\", 2, 5)]\n\nin_stock = filter(lambda o: o[1] > 0, orders)\namounts = map(lambda o: o[1] * o[2], in_stock)\ntotal = reduce(lambda acc, x: acc + x, amounts, 0)  # 16\n\n# The idiomatic form is a generator expression fed to sum().\nsame = sum(qty * price for _, qty, price in orders if qty > 0)\n\n\ndef fold(f, xs, init):\n    acc = init\n    for x in xs:\n        acc = f(acc, x)\n    return acc",
+      "check": "assert total == 16 and same == 16, (total, same)\nassert fold(lambda a, x: a * 10 + x, [1, 2, 3], 0) == 123\nassert fold(lambda a, x: a + x, [], 7) == 7\nassert list(map(str, [1, 2])) == [\"1\", \"2\"]",
+      "note": "In Python 3, map and filter return lazy iterators; nothing runs until reduce consumes them."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "JavaScript",
+      "where": "Array.prototype.map, filter and reduce (ES5) take callbacks and return a new array or a single value; they are eager."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.stream.Stream (Java 8) offers map, filter and reduce as lazy intermediate and terminal operations, parallelizable with parallel()."
+    },
+    {
+      "system": "Python",
+      "where": "The built-ins map and filter return iterators; reduce lives in functools since Python 3."
+    },
+    {
+      "system": "MapReduce",
+      "where": "The distributed form (Google's 2004 MapReduce, Apache Hadoop) runs map on partitions, groups intermediate pairs by key in a shuffle, then reduces each group."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "higher-order function",
+      "role": "Each operation takes the per-element function as an argument."
+    },
+    {
+      "id": "iterator",
+      "role": "The operations walk the collection element by element, eagerly or lazily."
+    }
+  ],
+  "operations": [
+    {
+      "name": "map",
+      "time": "O(n)",
+      "space": "O(n)",
+      "note": "n calls of the function; O(1) extra when lazy."
+    },
+    {
+      "name": "filter",
+      "time": "O(n)",
+      "note": "n predicate calls."
+    },
+    {
+      "name": "reduce",
+      "time": "O(n)",
+      "note": "n - 1 or n calls of the combining function; O(log n) depth in parallel if it is associative."
+    }
+  ],
+  "advantages": [
+    "Each step states one intent (transform, select, aggregate), so a reader does not have to reverse-engineer a loop body.",
+    "Pure per-element functions can be run in parallel or reordered by the runtime, and reduce parallelizes when its function is associative.",
+    "Lazy variants (streams, iterators) process unbounded inputs in constant memory."
+  ],
+  "disadvantages": [
+    "Eager array versions allocate one intermediate array per step; a loop does the same work in one pass.",
+    "Early exit is not expressible in plain reduce: it always visits every element.",
+    "Side effects hidden in a mapped function break the guarantees that make reordering and parallelism safe."
+  ],
+  "often_used_with": [
+    {
+      "id": "generator",
+      "why": "Generators make map and filter lazy, so the steps fuse into one pass over the source."
+    },
+    {
+      "id": "divide-and-conquer",
+      "why": "An associative reduce is computed by splitting the input, reducing halves, and combining, which is how parallel reductions run."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "pipeline",
+      "difference": "Map, filter and reduce are three fixed stateless combinators over a collection; a pipeline is any sequence of stages, which may keep state, batch, or run as separate processes."
+    },
+    {
+      "id": "prefix-sum",
+      "difference": "Reduce returns only the final accumulator; a prefix sum (a scan) returns the accumulator after every element."
+    }
+  ]
+}

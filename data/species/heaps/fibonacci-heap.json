@@ -1,0 +1,124 @@
+{
+  "id": "fibonacci-heap",
+  "name": "Fibonacci heap",
+  "aliases": [
+    "F-heap"
+  ],
+  "family": "heaps",
+  "level": "concrete",
+  "definition": "A heap stored as a lazy collection of heap-ordered trees whose roots sit in an unordered root list, with a pointer to the minimum root. Insert and meld only add roots; extract-min consolidates the roots by linking trees of equal degree; decrease-key cuts the node out to the root list and, through mark bits, cascades cuts up its ancestors.",
+  "diagnosis": "Work is postponed: trees of the same degree may coexist until the next extract-min, and a node that loses a second child is cut from its parent. The cut rule keeps a degree-d subtree at least F(d+2) nodes, so degrees stay O(log n).",
+  "choose_when": "An algorithm performs many more decrease-key operations than extract-min on a large heap, as Dijkstra or Prim on dense graphs do, and amortized bounds are acceptable.",
+  "analogies": [
+    {
+      "title": "Inbox triaged only when you look",
+      "text": "New mail lands on a pile without sorting (insert). Only when you need the most urgent item do you sweep the pile and stack equal-sized bundles on each other (consolidate), so the sweep pays for all the lazy drops.",
+      "breaks": "A real sweep can take arbitrarily long; the potential argument guarantees the sweep's cost averages out to O(log n) per extract."
+    },
+    {
+      "title": "Two strikes and you are promoted out",
+      "text": "A manager who loses one report is marked; on losing a second one, the manager is detached and becomes an independent team lead (cut to the root list), and the same rule is then applied to their own boss.",
+      "breaks": "Promotion here is purely structural: the detached node keeps its key, and nothing about its priority changes."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type FNode = {\n  key: number; parent: FNode | null; kids: FNode[]; mark: boolean;\n};\n\nclass FibonacciHeap {\n  roots: FNode[] = [];\n\n  insert(key: number): FNode { // O(1): just a new root\n    const n: FNode = { key, parent: null, kids: [], mark: false };\n    this.roots.push(n);\n    return n;\n  }\n\n  extractMin(): number | undefined {\n    if (this.roots.length === 0) return undefined;\n    const z = this.roots.reduce((a, b) => (b.key < a.key ? b : a));\n    for (const c of z.kids) c.parent = null;\n    const trees = this.roots.filter((r) => r !== z).concat(z.kids);\n    // Consolidate: link roots of equal degree until degrees are unique.\n    const byDegree: (FNode | undefined)[] = [];\n    for (let x of trees) {\n      let d = x.kids.length;\n      for (let y = byDegree[d]; y; y = byDegree[d]) {\n        if (y.key < x.key) [x, y] = [y, x];\n        y.parent = x;\n        y.mark = false;\n        x.kids.push(y);\n        byDegree[d++] = undefined;\n      }\n      byDegree[d] = x;\n    }\n    this.roots = byDegree.filter((r): r is FNode => r !== undefined);\n    return z.key;\n  }\n\n  decreaseKey(n: FNode, key: number): void {\n    n.key = key;\n    let p = n.parent;\n    if (!p || key >= p.key) return;\n    this.cut(n);\n    while (p.parent && p.mark) { // cascading cut\n      const up: FNode = p.parent;\n      this.cut(p);\n      p = up;\n    }\n    if (p.parent) p.mark = true; // first lost child: just mark\n  }\n\n  private cut(x: FNode): void {\n    const p = x.parent!;\n    p.kids.splice(p.kids.indexOf(x), 1);\n    x.parent = null;\n    x.mark = false;\n    this.roots.push(x);\n  }\n}",
+      "check": "const h = new FibonacciHeap();\nconst nodes = Array.from({ length: 64 }, (_, i) => h.insert(100 + i));\nif (h.extractMin() !== 100) throw new Error(\"first\");\nlet maxDegree = 0;\nfor (const r of h.roots) maxDegree = Math.max(maxDegree, r.kids.length);\nif (maxDegree > 6 || h.roots.length > 6) throw new Error(\"not consolidated\");\nfor (let i = 63; i >= 40; i -= 2) h.decreaseKey(nodes[i], i - 50);\nh.decreaseKey(nodes[1], -100);\nconst want = [-100, -9, -7, -5, -3, -1, 1, 3, 5, 7, 9, 11, 13];\nfor (const w of want) {\n  const got = h.extractMin();\n  if (got !== w) throw new Error(`want ${w}, got ${got}`);\n}\nconst rest: number[] = [];\nfor (let v = h.extractMin(); v !== undefined; v = h.extractMin()) rest.push(v);\nif (rest.length !== 50 || rest[0] !== 102 || rest[49] !== 162) {\n  throw new Error(\"rest \" + rest.join());\n}",
+      "note": "Children sit in arrays here, so a cut costs O(degree); real implementations use circular doubly linked lists to make it O(1)."
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass, field\nfrom typing import Optional\n\n\n@dataclass(eq=False)\nclass FNode:\n    key: int\n    parent: Optional[\"FNode\"] = None\n    kids: list[\"FNode\"] = field(default_factory=list)\n    mark: bool = False\n\n\nclass FibonacciHeap:\n    def __init__(self) -> None:\n        self.roots: list[FNode] = []\n\n    def insert(self, key: int) -> FNode:\n        n = FNode(key)\n        self.roots.append(n)  # O(1): no restructuring at all\n        return n\n\n    def extract_min(self) -> Optional[int]:\n        if not self.roots:\n            return None\n        z = min(self.roots, key=lambda r: r.key)\n        self.roots.remove(z)\n        for c in z.kids:\n            c.parent = None\n        self._consolidate(self.roots + z.kids)\n        return z.key\n\n    def _consolidate(self, trees: list[FNode]) -> None:\n        by_degree: dict[int, FNode] = {}\n        for x in trees:\n            while len(x.kids) in by_degree:\n                y = by_degree.pop(len(x.kids))\n                if y.key < x.key:\n                    x, y = y, x\n                y.parent, y.mark = x, False\n                x.kids.append(y)\n            by_degree[len(x.kids)] = x\n        self.roots = list(by_degree.values())\n\n    def decrease_key(self, n: FNode, key: int) -> None:\n        n.key = key\n        p = n.parent\n        if p is None or key >= p.key:\n            return\n        self._cut(n)\n        while p.parent is not None and p.mark:  # cascading cut\n            up = p.parent\n            self._cut(p)\n            p = up\n        if p.parent is not None:\n            p.mark = True\n\n    def _cut(self, x: FNode) -> None:\n        x.parent.kids.remove(x)\n        x.parent, x.mark = None, False\n        self.roots.append(x)",
+      "check": "h = FibonacciHeap()\nnodes = [h.insert(100 + i) for i in range(64)]\nassert h.extract_min() == 100\nassert len(h.roots) <= 6 and max(len(r.kids) for r in h.roots) <= 6\nfor i in range(63, 39, -2):\n    h.decrease_key(nodes[i], i - 50)\nh.decrease_key(nodes[1], -100)\nwant = [-100, -9, -7, -5, -3, -1, 1, 3, 5, 7, 9, 11, 13]\nassert [h.extract_min() for _ in want] == want\nrest = []\nwhile (v := h.extract_min()) is not None:\n    rest.append(v)\nassert len(rest) == 50 and rest[0] == 102 and rest[-1] == 162",
+      "note": "Extract-min scans the roots for the minimum, which consolidation pays for anyway; a stored min pointer makes find-min O(1)."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Boost.Heap (C++)",
+      "where": "boost::heap::fibonacci_heap provides O(1) push and amortized O(1) decrease through handles, with O(log n) amortized pop."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "doubly-linked-list",
+      "role": "Root list and each node's children are circular doubly linked lists, so splice and cut are O(1)."
+    },
+    {
+      "id": "pointer",
+      "role": "Parent, child and sibling links of every node."
+    },
+    {
+      "id": "boolean",
+      "role": "The mark bit: has this node lost a child since it last became a child?"
+    },
+    {
+      "term": "comparison",
+      "role": "Orders keys; decides which root becomes the parent on a link."
+    }
+  ],
+  "operations": [
+    {
+      "name": "find minimum",
+      "time": "O(1)",
+      "note": "Through the min pointer."
+    },
+    {
+      "name": "insert",
+      "time": "O(1)"
+    },
+    {
+      "name": "meld",
+      "time": "O(1)",
+      "note": "Concatenate root lists, keep the smaller min."
+    },
+    {
+      "name": "extract minimum",
+      "time": "O(log n) amortized",
+      "note": "Consolidation costs O(number of roots) in one call; O(n) worst case."
+    },
+    {
+      "name": "decrease key",
+      "time": "O(1) amortized",
+      "note": "One cut plus a cascade paid for by earlier marks."
+    },
+    {
+      "name": "delete",
+      "time": "O(log n) amortized",
+      "note": "Decrease to minus infinity, then extract."
+    }
+  ],
+  "space": "O(n): each node holds key, degree, mark, and parent, child, left and right pointers",
+  "advantages": [
+    "Decrease-key in O(1) amortized brings Dijkstra to O(m + n log n), the best known bound for comparison-based heaps.",
+    "Insert and meld are O(1) worst case.",
+    "Lazy design: a burst of inserts costs nothing until the next extract-min."
+  ],
+  "disadvantages": [
+    "Large constant factors and four pointers per node: in measured Dijkstra runs a binary or pairing heap is usually faster.",
+    "Bounds are amortized: one extract-min after n inserts takes O(n).",
+    "Complex to implement correctly (circular lists, marks, cascading cuts)."
+  ],
+  "often_used_with": [
+    {
+      "id": "dijkstra",
+      "why": "Its O(1) amortized decrease-key gives Dijkstra's O(m + n log n) bound."
+    },
+    {
+      "id": "priority-queue",
+      "why": "A Fibonacci heap is the asymptotically fastest implementation of an addressable priority queue."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "binomial-heap",
+      "difference": "A binomial heap keeps one tree per order at all times and has O(log n) worst-case bounds; a Fibonacci heap tolerates duplicates until extract-min and cuts nodes on decrease-key, for O(1) amortized insert and decrease-key."
+    },
+    {
+      "id": "binary-heap",
+      "difference": "A binary heap is one array-backed complete tree with O(log n) decrease-key; a Fibonacci heap is a pointer-based lazy forest with O(1) amortized decrease-key."
+    }
+  ]
+}

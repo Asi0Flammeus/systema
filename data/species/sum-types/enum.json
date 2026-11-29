@@ -1,0 +1,115 @@
+{
+  "id": "enum",
+  "name": "Enum",
+  "aliases": [
+    "enumeration",
+    "enumerated type"
+  ],
+  "family": "sum-types",
+  "level": "concrete",
+  "definition": "A type whose values are a fixed, declared, finite set of named constants that carry no data, such as Red, Amber, Green. Each constant is represented at run time by an enum tag (a small integer) or a string, and only equality, ordering by declaration and switching are meaningful on it.",
+  "diagnosis": "Every alternative is a bare name with no payload, so the type has exactly as many values as declared names. When alternatives carry data it is a tagged union; when the set of names is open (any string), it is not an enum.",
+  "choose_when": "A variable can take one of a small, known set of states or categories, and you want the compiler to reject unknown values and flag every switch that misses one.",
+  "analogies": [
+    {
+      "title": "Traffic light",
+      "text": "The lamp is in exactly one of three named states; there is no 'half red', the set is fixed by the design, and a driver must have a rule for each state.",
+      "breaks": "A light cycles in a fixed order; an enum defines the set of values, not the transitions between them."
+    },
+    {
+      "title": "Shirt sizes on a rack",
+      "text": "S, M, L and XL are names, not measurements: you cannot add two sizes, and a new size means relabelling the rack and updating every chart.",
+      "breaks": "Shop sizes vary by brand; an enum's names mean exactly what the declaration says."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// A union of literals: the set of values is closed and known.\nconst SIGNALS = [\"red\", \"amber\", \"green\"] as const;\ntype Signal = (typeof SIGNALS)[number]; // \"red\" | \"amber\" | \"green\"\n\nfunction next(s: Signal): Signal {\n  switch (s) {\n    case \"red\":\n      return \"green\";\n    case \"green\":\n      return \"amber\";\n    case \"amber\":\n      return \"red\";\n    default: {\n      // Compile error here if a case above is missing.\n      const unreachable: never = s;\n      throw new Error(\"unknown signal: \" + unreachable);\n    }\n  }\n}\n\nlet rejected = false;\ntry {\n  // @ts-expect-error: not one of the declared names\n  next(\"blue\");\n} catch {\n  rejected = true; // unchecked input still reaches the default branch\n}\n\n// TypeScript's enum keyword emits an object of numeric tags.\nenum Level {\n  Debug,\n  Info,\n  Warn,\n}\nconst loud = (l: Level): boolean => l >= Level.Warn;",
+      "check": "let s: Signal = \"red\";\nconst seen: Signal[] = [];\nfor (let i = 0; i < 4; i++) seen.push((s = next(s)));\nif (seen.join() !== \"green,amber,red,green\") throw new Error(seen.join());\nif (Level.Info !== 1 || Level[2] !== \"Warn\") throw new Error(\"tags\");\nif (!loud(Level.Warn) || loud(Level.Debug)) throw new Error(\"order\");\nif (SIGNALS.length !== 3) throw new Error(\"names\");\nif (!rejected) throw new Error(\"default branch\");",
+      "note": "The never assignment is the exhaustiveness check: delete a case and tsc reports that the missing literal is not assignable to never."
+    },
+    {
+      "language": "python",
+      "code": "from enum import Enum, IntEnum\nfrom typing import NoReturn\n\n\nclass Signal(Enum):\n    RED = \"red\"\n    AMBER = \"amber\"\n    GREEN = \"green\"\n\n\ndef assert_never(value: NoReturn) -> NoReturn:\n    raise AssertionError(f\"unhandled: {value!r}\")\n\n\ndef next_signal(s: Signal) -> Signal:\n    # mypy and pyright flag the assert_never call if a case is missing.\n    match s:\n        case Signal.RED:\n            return Signal.GREEN\n        case Signal.GREEN:\n            return Signal.AMBER\n        case Signal.AMBER:\n            return Signal.RED\n        case _:\n            assert_never(s)\n\n\nclass Level(IntEnum):  # members are also ints, so they order\n    DEBUG = 10\n    INFO = 20\n    WARN = 30",
+      "check": "assert next_signal(Signal.RED) is Signal.GREEN\nassert next_signal(Signal.AMBER) is Signal.RED\nassert Signal(\"amber\") is Signal.AMBER\nassert [s.name for s in Signal] == [\"RED\", \"AMBER\", \"GREEN\"]\ntry:\n    Signal(\"blue\")\n    raise AssertionError(\"unknown value accepted\")\nexcept ValueError:\n    pass\nassert Level.WARN > Level.INFO and Level(20) is Level.INFO",
+      "note": "typing.assert_never exists from Python 3.11; it is defined here so the snippet runs on 3.10."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "enum types are classes with one singleton instance per constant; ordinal() gives the tag, and EnumSet and EnumMap store them as bit vectors and arrays indexed by ordinal."
+    },
+    {
+      "system": "Rust",
+      "where": "An enum whose variants have no fields is a C-like enum; match on it must be exhaustive, and 'as' casts it to its integer discriminant."
+    },
+    {
+      "system": "PostgreSQL",
+      "where": "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy'); values sort in declaration order and occupy four bytes on disk."
+    },
+    {
+      "system": "Protocol Buffers",
+      "where": "enum fields are encoded on the wire as varint int32 numbers; proto3 enums are open, so unknown numbers are preserved rather than rejected."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "enum-tag",
+      "role": "Each named constant is stored as one small integer tag; the names exist in the source and in debug metadata."
+    }
+  ],
+  "operations": [
+    {
+      "name": "compare for equality",
+      "time": "O(1)",
+      "note": "One integer or interned-string comparison."
+    },
+    {
+      "name": "switch or match",
+      "time": "O(1)",
+      "note": "Compilers turn a dense switch on tags into a jump table."
+    },
+    {
+      "name": "parse from name or value",
+      "time": "O(1) average",
+      "note": "A table lookup, as in Python's Signal('amber')."
+    }
+  ],
+  "space": "One tag: ceil(log2 k) bits for k names, in practice one byte or one machine int",
+  "advantages": [
+    "The compiler rejects values outside the declared set and, with exhaustive matching, reports every switch that lacks a case when a name is added.",
+    "Stored as a small integer, so comparisons and switches cost one instruction and arrays can be indexed by it.",
+    "Names make intent explicit where a bare 0, 1, 2 or a free string would not."
+  ],
+  "disadvantages": [
+    "Adding a name is a breaking change for every exhaustive match, including in code you do not own.",
+    "Persisted or sent as integers, reordering or inserting names silently changes the meaning of stored data unless each tag is assigned explicitly.",
+    "Cannot carry per-value data; once an alternative needs a field, the type must become a tagged union."
+  ],
+  "often_used_with": [
+    {
+      "id": "finite-state-machine",
+      "why": "The states of a state machine are usually an enum, and the transition table is indexed by it."
+    },
+    {
+      "id": "record",
+      "why": "A record often has an enum field for its kind or status."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "tagged-union",
+      "difference": "An enum's alternatives are bare names; a tagged union's alternatives each carry their own fields. Rust calls both 'enum'."
+    },
+    {
+      "id": "enum-tag",
+      "difference": "The enum is the type with its named alternatives; the enum tag is the integer stored at run time to say which one a value is."
+    },
+    {
+      "id": "boolean",
+      "difference": "A boolean is the two-valued enum false or true; a two-valued enum with domain names (Open, Closed) says what each value means."
+    }
+  ]
+}

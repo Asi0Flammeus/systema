@@ -1,0 +1,115 @@
+{
+  "id": "composite",
+  "name": "Composite",
+  "aliases": [
+    "part-whole hierarchy",
+    "object tree"
+  ],
+  "family": "structural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "structural"
+  ],
+  "definition": "A pattern in which leaves and containers implement one Component interface and containers hold a list of Components, so a tree of objects is built and every operation is called the same way on a single object or on a whole subtree. GoF intent: compose objects into tree structures to represent part-whole hierarchies; Composite lets clients treat individual objects and compositions of objects uniformly.",
+  "diagnosis": "The container is itself a Component and holds any number of Components, so nesting is unbounded and the client never tests whether it holds a leaf or a group.",
+  "choose_when": "Your data is a recursive part-whole hierarchy (files and folders, UI widgets, drawing groups, expression trees) and clients should apply one operation to a part or to a whole without branching.",
+  "analogies": [
+    {
+      "title": "Army chain of command",
+      "text": "An order given to a general is passed to colonels, then to captains, down to soldiers; a soldier (Leaf) executes it, every officer (Composite) forwards it to the unit under him, and the person giving the order uses the same words for a soldier or a division.",
+      "breaks": "Officers add their own judgement; a composite usually just aggregates its children's results."
+    },
+    {
+      "title": "Nested boxes in a parcel",
+      "text": "To weigh a shipment you weigh each item; a box (Composite) weighs its own contents, which may be items (Leaves) or smaller boxes, and the scale reading is asked the same way at every level."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Component: one interface for parts and wholes.\ninterface Entry {\n  readonly name: string;\n  size(): number;\n}\n\n// Leaf\nclass Doc implements Entry {\n  constructor(readonly name: string, private readonly bytes: number) {}\n  size(): number {\n    return this.bytes;\n  }\n}\n\n// Composite: a Component that holds Components.\nclass Folder implements Entry {\n  private readonly children: Entry[] = [];\n  constructor(readonly name: string) {}\n  add(child: Entry): this {\n    this.children.push(child);\n    return this;\n  }\n  size(): number {\n    return this.children.reduce((sum, c) => sum + c.size(), 0);\n  }\n}\n\n// Client: calls size() without knowing which kind it holds.\nconst root = new Folder(\"root\")\n  .add(new Doc(\"readme.md\", 10))\n  .add(new Folder(\"src\").add(new Doc(\"main.ts\", 32)));",
+      "check": "if (root.size() !== 42) throw new Error(\"composite total wrong\");\nif (new Doc(\"x\", 7).size() !== 7) throw new Error(\"leaf wrong\");\nif (new Folder(\"empty\").size() !== 0) throw new Error(\"empty wrong\");",
+      "note": "Here child management lives only on Folder (the safe variant); GoF also shows it on Component (the transparent variant)."
+    },
+    {
+      "language": "python",
+      "code": "from abc import ABC, abstractmethod\n\n\nclass Entry(ABC):  # Component\n    def __init__(self, name: str) -> None:\n        self.name = name\n\n    @abstractmethod\n    def size(self) -> int: ...\n\n\nclass Doc(Entry):  # Leaf\n    def __init__(self, name: str, nbytes: int) -> None:\n        super().__init__(name)\n        self.nbytes = nbytes\n\n    def size(self) -> int:\n        return self.nbytes\n\n\nclass Folder(Entry):  # Composite\n    def __init__(self, name: str, *children: Entry) -> None:\n        super().__init__(name)\n        self.children = list(children)\n\n    def size(self) -> int:\n        return sum(child.size() for child in self.children)\n\n\nroot = Folder(\"root\", Doc(\"readme.md\", 10),\n              Folder(\"src\", Doc(\"main.py\", 32)))  # Client",
+      "check": "assert root.size() == 42\nassert Folder(\"empty\").size() == 0\nassert Doc(\"x\", 7).size() == 7"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "DOM",
+      "where": "Element and Text both extend Node; an Element holds childNodes, and methods such as textContent or cloneNode(true) work the same on a single node or a whole subtree."
+    },
+    {
+      "system": "Java Swing/AWT",
+      "where": "java.awt.Container extends java.awt.Component and holds Components, so a JPanel full of buttons is laid out and painted through the same Component methods as one button."
+    },
+    {
+      "system": "Python",
+      "where": "ast.AST nodes: an ast.BinOp holds child expression nodes, and ast.walk or compile() take any node, leaf or subtree."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "interface",
+      "role": "The Component contract shared by leaves and containers."
+    },
+    {
+      "term": "child list",
+      "role": "Each Composite owns a dynamic list of Component references, which forms the tree."
+    },
+    {
+      "term": "recursion",
+      "role": "Composite operations call the same operation on every child."
+    }
+  ],
+  "operations": [
+    {
+      "name": "operation on a subtree",
+      "time": "O(n)",
+      "note": "n is the number of nodes in the subtree; each node is visited once."
+    },
+    {
+      "name": "add child",
+      "time": "O(1)",
+      "note": "Amortized append to the child list."
+    }
+  ],
+  "advantages": [
+    "Clients contain no type tests or special cases for groups versus single items.",
+    "New Leaf or Composite kinds plug into existing trees without changing client code.",
+    "Recursive aggregates (total size, bounding box, render) are written once per class."
+  ],
+  "disadvantages": [
+    "The shared interface makes it hard to restrict which children a container may hold; the type system cannot forbid a Folder inside a Doc-only group.",
+    "In the transparent variant, Leaf must implement add and remove that make no sense for it and fail at run time.",
+    "Deep trees make every whole-tree operation O(n) and recursion depth equal to tree height, which can overflow the stack."
+  ],
+  "often_used_with": [
+    {
+      "id": "iterator",
+      "why": "An iterator walks the tree in a chosen order so clients need not write the recursion."
+    },
+    {
+      "id": "visitor",
+      "why": "A visitor adds operations over a composite tree without adding a method to every Component class."
+    },
+    {
+      "id": "interpreter",
+      "why": "Each grammar rule is a Composite or Leaf class, so the parse tree is a composite."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "decorator",
+      "difference": "A decorator wraps exactly one Component to add behaviour to it; a composite holds many Components to aggregate them."
+    },
+    {
+      "id": "abstract-syntax-tree",
+      "difference": "An abstract syntax tree is a data structure (what the tree contains); composite is the class arrangement often used to build one, and also builds trees that are not syntax."
+    }
+  ]
+}

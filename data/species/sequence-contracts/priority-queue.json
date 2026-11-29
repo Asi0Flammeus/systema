@@ -1,0 +1,125 @@
+{
+  "id": "priority-queue",
+  "name": "Priority queue",
+  "aliases": [
+    "PQ"
+  ],
+  "family": "sequence-contracts",
+  "level": "abstract",
+  "definition": "An abstract collection with insert, which adds an element with a priority, and extract, which removes and returns the element with the best priority (the smallest key in a min-priority queue). Peek reads that element; the order among the others is not observable.",
+  "diagnosis": "Removal by best key, not by arrival: what comes out next depends only on priorities. Equal priorities have no guaranteed order unless the contract adds stability.",
+  "choose_when": "You repeatedly need the most urgent, cheapest or earliest item from a collection that keeps receiving new items, as in scheduling, event simulation or shortest paths.",
+  "analogies": [
+    {
+      "title": "Emergency room",
+      "text": "Patients are registered with a severity (insert), and the next doctor always sees the most severe case (extract), no matter who arrived first.",
+      "breaks": "Triage staff re-assess patients as they wait; a basic priority queue cannot change a priority without a decrease-key extension."
+    },
+    {
+      "title": "Airport standby list",
+      "text": "Standby passengers are called by status tier, not by check-in time; the agent only needs to know who is at the top of the list.",
+      "breaks": "Airlines break ties by check-in time; a priority queue breaks ties arbitrarily unless a sequence number is added."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "interface PriorityQueue<T> {\n  insert(item: T): void;\n  pop(): T | undefined; // removes the best item\n  peek(): T | undefined;\n  readonly size: number;\n}\n\n// Over a binary heap; the caller supplies the order.\nclass HeapPQ<T> implements PriorityQueue<T> {\n  private a: T[] = [];\n  constructor(private readonly before: (x: T, y: T) => boolean) {}\n\n  get size(): number {\n    return this.a.length;\n  }\n\n  peek(): T | undefined { return this.a[0]; }\n\n  insert(item: T): void {\n    const a = this.a;\n    let i = a.push(item) - 1;\n    for (let p = (i - 1) >> 1; i > 0; i = p, p = (i - 1) >> 1) {\n      if (!this.before(a[i], a[p])) break;\n      [a[i], a[p]] = [a[p], a[i]];\n    }\n  }\n\n  pop(): T | undefined {\n    const a = this.a;\n    const top = a[0];\n    const last = a.pop();\n    if (a.length === 0 || last === undefined) return top;\n    a[0] = last;\n    for (let i = 0; ; ) {\n      let best = i;\n      for (const c of [2 * i + 1, 2 * i + 2]) {\n        if (c < a.length && this.before(a[c], a[best])) best = c;\n      }\n      if (best === i) return top;\n      [a[i], a[best]] = [a[best], a[i]];\n      i = best;\n    }\n  }\n}",
+      "check": "type Job = { name: string; due: number };\nconst pq = new HeapPQ<Job>((x, y) => x.due < y.due);\nconst dues = [5, 1, 9, 3, 7, 2, 8, 4, 6, 0];\ndues.forEach((due, i) => pq.insert({ name: 'j' + i, due }));\nif (pq.peek()!.due !== 0) throw new Error('peek');\nconst out: number[] = [];\nfor (let j = pq.pop(); j; j = pq.pop()) out.push(j.due);\nif (out.join() !== '0,1,2,3,4,5,6,7,8,9') throw new Error('order ' + out);\nif (pq.size !== 0 || pq.pop() !== undefined) throw new Error('empty');"
+    },
+    {
+      "language": "python",
+      "code": "import heapq\nimport itertools\nfrom typing import Generic, TypeVar\n\nT = TypeVar(\"T\")\n\n\nclass StablePriorityQueue(Generic[T]):\n    \"\"\"Lowest priority first; ties leave in insertion order.\"\"\"\n\n    def __init__(self) -> None:\n        self._heap: list[tuple[float, int, T]] = []\n        # Tie-breaker: also stops heapq from comparing the items.\n        self._seq = itertools.count()\n\n    def push(self, item: T, priority: float) -> None:\n        entry = (priority, next(self._seq), item)\n        heapq.heappush(self._heap, entry)\n\n    def pop(self) -> T:\n        return heapq.heappop(self._heap)[2]  # IndexError if empty\n\n    def __len__(self) -> int:\n        return len(self._heap)",
+      "check": "q: StablePriorityQueue[dict] = StablePriorityQueue()\nq.push({\"n\": \"late\"}, 2)\nq.push({\"n\": \"first\"}, 1)\nq.push({\"n\": \"second\"}, 1)\nq.push({\"n\": \"urgent\"}, 0)\ngot = [q.pop()[\"n\"] for _ in range(len(q))]\nassert got == [\"urgent\", \"first\", \"second\", \"late\"], got"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C++",
+      "where": "std::priority_queue is a container adaptor over std::vector using push_heap and pop_heap; by default the largest element comes out first."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.PriorityQueue is a binary heap in an array; iteration order is not priority order."
+    },
+    {
+      "system": "Python",
+      "where": "queue.PriorityQueue is a thread-safe priority queue built on heapq over a list."
+    },
+    {
+      "system": "Linux kernel",
+      "where": "The CFS scheduler picks the runnable task with the smallest vruntime from a red-black tree with a cached leftmost node, a priority queue not backed by a heap."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "comparison",
+      "role": "A total order on priorities decides which element is best."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "binary-heap",
+      "role": "The usual representation: O(log n) insert and extract, O(1) peek."
+    },
+    {
+      "id": "red-black-tree",
+      "role": "Alternative representation that also supports removing arbitrary elements in O(log n)."
+    }
+  ],
+  "operations": [
+    {
+      "name": "insert",
+      "time": "O(log n)",
+      "note": "Binary heap; O(1) amortized for a Fibonacci heap."
+    },
+    {
+      "name": "extract best",
+      "time": "O(log n)"
+    },
+    {
+      "name": "peek best",
+      "time": "O(1)"
+    },
+    {
+      "name": "decrease key",
+      "time": "O(log n)",
+      "note": "Needs a handle or an index from element to position; O(1) amortized for a Fibonacci heap."
+    }
+  ],
+  "space": "O(n)",
+  "advantages": [
+    "The best element is always available in O(1) without keeping everything sorted.",
+    "n inserts and n extracts cost O(n log n) in total, the same as sorting, but interleaved with arrivals.",
+    "Representation can be swapped (binary heap, pairing heap, tree) without changing the calling code."
+  ],
+  "disadvantages": [
+    "No ordered iteration and no lookup of an arbitrary element inside the contract.",
+    "Not stable: equal priorities leave in unspecified order unless a sequence number is added to the key.",
+    "Changing an element's priority needs decrease-key support, which heapq and java.util.PriorityQueue lack (the usual workaround is lazy deletion)."
+  ],
+  "often_used_with": [
+    {
+      "id": "dijkstra",
+      "why": "Dijkstra extracts the vertex with the smallest tentative distance from a priority queue."
+    },
+    {
+      "id": "a-star",
+      "why": "A* keeps its open set in a priority queue ordered by cost so far plus heuristic."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "binary-heap",
+      "difference": "Priority queue is the contract (insert, extract best); a binary heap is the most common layout that fulfils it, and a balanced tree or a sorted list fulfil it too."
+    },
+    {
+      "id": "queue",
+      "difference": "A queue serves elements in arrival order; a priority queue serves them by key, ignoring arrival order."
+    },
+    {
+      "id": "ordered-map",
+      "difference": "An ordered map supports lookup by key and in-order iteration; a priority queue only exposes its best element."
+    }
+  ]
+}

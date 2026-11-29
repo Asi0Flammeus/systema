@@ -1,0 +1,122 @@
+{
+  "id": "tuple",
+  "name": "Tuple",
+  "aliases": [
+    "n-tuple",
+    "pair",
+    "triple"
+  ],
+  "family": "product-types",
+  "level": "concrete",
+  "definition": "A fixed-length, ordered group of values whose components may have different types, identified by position (first, second, ...) rather than by name. Its type lists one type per position, so (int, string) and (string, int) are different types, and its set of possible values is the Cartesian product of the components' sets.",
+  "diagnosis": "Length and the type of each position are fixed by the type, and components are reached by position only. Names on the fields make it a record; one element type with a run-time length makes it an array.",
+  "choose_when": "A function must return or a key must combine a small, fixed number of values whose meaning is obvious from position, such as (quotient, remainder) or (row, column).",
+  "analogies": [
+    {
+      "title": "Date written as day, month, year",
+      "text": "'29/11/2026' means three different kinds of value in fixed slots: the first slot is the day only because of its position. Swapping slots gives another date, or nonsense, though every slot still holds a number.",
+      "breaks": "People guess day and month order from context; a tuple type fixes it, and a type checker rejects a value with the wrong type in a slot."
+    },
+    {
+      "title": "Coordinates on a map grid",
+      "text": "A grid reference (C, 7) pairs a letter column and a number row; both parts are always present, their order is part of the meaning, and the number of possible references is columns times rows.",
+      "breaks": "Grid squares are physical places; a tuple is only the pair of values, with no relation to any other tuple."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// One type per position; labels are documentation only.\ntype DivMod = readonly [quotient: number, remainder: number];\ntype Cell = readonly [row: number, col: number];\n\nfunction divmod(a: number, b: number): DivMod {\n  const q = Math.floor(a / b);\n  return [q, a - q * b];\n}\n\nconst [q, r] = divmod(17, 5); // destructured by position\n\n// @ts-expect-error: a third component does not exist\nconst extra = divmod(17, 5)[2];\n\n// @ts-expect-error: wrong length is a type error\nconst short: Cell = [3];\n\n// @ts-expect-error: readonly, components cannot be reassigned\ndivmod(1, 1)[0] = 9;\n\n// Arrays compare by reference, so a tuple key needs encoding.\nconst board = new Map<string, string>();\nconst key = ([row, col]: Cell) => `${row},${col}`;\nboard.set(key([0, 2]), \"X\");",
+      "check": "if (q !== 3 || r !== 2) throw new Error(\"divmod \" + q + \" \" + r);\nconst [nq, nr] = divmod(-7, 2);\nif (nq !== -4 || nr !== 1) throw new Error(\"floor division\");\nif (board.get(key([0, 2])) !== \"X\") throw new Error(\"tuple key\");\nif (extra !== undefined || (short as readonly number[]).length !== 1) throw new Error(\"runtime\");",
+      "note": "At run time a TypeScript tuple is a plain array; the fixed length and per-position types exist only for the compiler."
+    },
+    {
+      "language": "python",
+      "code": "# A tuple type names one type per position.\nCell = tuple[int, int]\n\nq, r = divmod(17, 5)  # the built-in returns a 2-tuple\n\nboard: dict[Cell, str] = {}\nboard[(0, 2)] = \"X\"  # hashable when its components are\n\n\ndef neighbours(cell: Cell) -> list[Cell]:\n    row, col = cell\n    steps = ((-1, 0), (1, 0), (0, -1), (0, 1))\n    return [(row + dr, col + dc) for dr, dc in steps]\n\n\npoint = (3, \"three\", 3.0)  # components may differ in type\ntry:\n    point[0] = 4  # type: ignore[index]\n    mutated = True\nexcept TypeError:\n    mutated = False  # tuples are immutable",
+      "check": "assert (q, r) == (3, 2)\nassert board[(0, 2)] == \"X\"\nassert (1, 2) != (2, 1)\nassert neighbours((5, 5))[0] == (4, 5)\nassert not mutated\nassert (1, \"a\") < (1, \"b\")  # compared position by position"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "The built-in tuple is an immutable array of object pointers (PyTupleObject); divmod() and dict.items() produce tuples, and tuples of hashables are hashable."
+    },
+    {
+      "system": "Rust",
+      "where": "Tuple types like (i32, String) are reached by .0, .1; the compiler may reorder fields in memory, and () is the zero-element tuple, the unit type."
+    },
+    {
+      "system": "TypeScript",
+      "where": "Tuple types such as [number, string] are array types with a fixed length and a type per index; readonly tuples since 3.4, labelled elements since 4.0."
+    },
+    {
+      "system": "C++",
+      "where": "std::tuple and std::pair in <tuple> and <utility>, read by std::get<I> or structured bindings since C++17."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "pointer",
+      "role": "In boxed runtimes (CPython, JavaScript) each slot holds a reference to its component."
+    },
+    {
+      "id": "byte",
+      "role": "In unboxed languages (Rust, C++) components are laid out inline at byte offsets chosen with alignment padding."
+    },
+    {
+      "term": "component type",
+      "role": "The type of each position; the tuple type is their ordered list."
+    }
+  ],
+  "operations": [
+    {
+      "name": "construct",
+      "time": "O(n)",
+      "note": "n is the fixed number of components, a constant of the type."
+    },
+    {
+      "name": "read component by position",
+      "time": "O(1)"
+    },
+    {
+      "name": "equality or ordering",
+      "time": "O(n)",
+      "note": "Component by component, lexicographic for ordering."
+    }
+  ],
+  "space": "The sum of the components' sizes plus alignment padding (unboxed), or n pointers plus a header (boxed)",
+  "advantages": [
+    "No declaration needed: a function can return two values as (q, r) without naming a type.",
+    "Structural equality and, in Python and Rust, lexicographic ordering and hashing come for free, which makes tuples ready-made composite keys.",
+    "Position access compiles to a fixed offset, O(1) with no lookup."
+  ],
+  "disadvantages": [
+    "Positions carry no names, so (lat, lon) and (lon, lat) are the same type and a swap passes the type checker.",
+    "Adding a component changes every pattern and destructuring that uses the tuple.",
+    "In JavaScript two equal tuples are different arrays, so they do not work as Map or Set keys without encoding."
+  ],
+  "often_used_with": [
+    {
+      "id": "map",
+      "why": "Tuples of hashable values are the usual composite key, as in a dict keyed by (row, col)."
+    },
+    {
+      "id": "record",
+      "why": "Code often starts with a tuple and promotes it to a record once a third field or a second reader appears."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "record",
+      "difference": "A record names its fields and is read by name; a tuple is read by position, so a tuple's meaning depends on order."
+    },
+    {
+      "id": "array",
+      "difference": "An array has one element type and is indexed by a run-time number over any length; a tuple has a fixed length and a type per position."
+    },
+    {
+      "id": "list",
+      "difference": "A list is a variable-length sequence of one type that grows and shrinks; a tuple's length is part of its type."
+    }
+  ]
+}

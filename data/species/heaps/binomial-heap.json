@@ -1,0 +1,115 @@
+{
+  "id": "binomial-heap",
+  "name": "Binomial heap",
+  "aliases": [
+    "binomial queue"
+  ],
+  "family": "heaps",
+  "level": "concrete",
+  "definition": "A heap stored as a forest of heap-ordered binomial trees with at most one tree of each order k, where the order-k tree has exactly 2^k nodes and is two order-(k-1) trees with one root made the child of the other. The orders present are the 1 bits of n, and melding two heaps is binary addition with carries.",
+  "diagnosis": "At most one binomial tree per order, so the forest mirrors the binary digits of n; this is what makes meld O(log n), where a binary heap needs O(n).",
+  "choose_when": "You need a priority queue that is frequently merged with another one, with worst-case (not just amortized) O(log n) bounds.",
+  "analogies": [
+    {
+      "title": "Binary odometer of trees",
+      "text": "Each wheel position k either holds a tree of 2^k items or is empty. Adding one item is incrementing a binary counter: two trees of the same size combine into one of the next size, the carry.",
+      "breaks": "An odometer digit is just a number; here combining two trees also compares their roots to decide which stays on top."
+    },
+    {
+      "title": "Merging sports leagues by division",
+      "text": "Each league has at most one division of every size (1, 2, 4, 8 teams). Merging two leagues pairs up equal-sized divisions, and the winner of each pairing's top teams leads the doubled division.",
+      "breaks": "Real leagues never double a division with every merger; the heap does, because sizes must stay powers of two."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type BTree = { key: number; kids: BTree[] }; // kids[i] has order i\ntype Forest = (BTree | null)[]; // forest[k]: the order-k tree or null\n\n// Two order-k trees become one order-(k + 1) tree.\nconst link = (a: BTree, b: BTree): BTree => {\n  if (b.key < a.key) [a, b] = [b, a];\n  a.kids.push(b);\n  return a;\n};\n\nclass BinomialHeap {\n  forest: Forest = [];\n\n  // Binary addition of two forests, carrying linked trees upward.\n  meld(other: Forest): void {\n    const out: Forest = [];\n    let carry: BTree | null = null;\n    const len = Math.max(this.forest.length, other.length);\n    for (let k = 0; k < len || carry; k++) {\n      const here = [this.forest[k], other[k], carry]\n        .filter((t): t is BTree => t != null);\n      carry = here.length >= 2 ? link(here.pop()!, here.pop()!) : null;\n      out[k] = here.pop() ?? null;\n    }\n    this.forest = out;\n  }\n\n  insert(key: number): void { // amortized O(1): a binary increment\n    let t: BTree = { key, kids: [] };\n    let k = 0;\n    for (; this.forest[k]; k++) {\n      t = link(t, this.forest[k]!);\n      this.forest[k] = null;\n    }\n    this.forest[k] = t;\n  }\n\n  private minOrder(): number {\n    let best = -1;\n    this.forest.forEach((t, k) => {\n      if (t && (best < 0 || t.key < this.forest[best]!.key)) best = k;\n    });\n    return best;\n  }\n\n  extractMin(): number | undefined {\n    const k = this.minOrder();\n    if (k < 0) return undefined;\n    const top = this.forest[k]!;\n    this.forest[k] = null;\n    this.meld(top.kids); // its children are trees of orders 0 .. k-1\n    return top.key;\n  }\n}",
+      "check": "const a = new BinomialHeap();\nconst b = new BinomialHeap();\nfor (const v of [9, 4, 7, 1, 8]) a.insert(v);\nfor (const v of [6, 2, 5, 3, 0, 10]) b.insert(v);\nconst size = (t: BTree): number => 1 + t.kids.reduce((s, c) => s + size(c), 0);\na.forest.forEach((t, k) => {\n  if (t && size(t) !== 2 ** k) throw new Error(\"order \" + k);\n});\nif (a.forest.map((t) => (t ? 1 : 0)).reverse().join(\"\") !== \"101\") {\n  throw new Error(\"forest should spell 5 in binary\");\n}\na.meld(b.forest);\nconst out: number[] = [];\nfor (let v = a.extractMin(); v !== undefined; v = a.extractMin()) out.push(v);\nif (out.join() !== \"0,1,2,3,4,5,6,7,8,9,10\") throw new Error(out.join());",
+      "note": "Decrease-key (bubble up within one tree) needs parent pointers and is omitted."
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass, field\nfrom typing import Optional\n\n\n@dataclass\nclass BTree:\n    key: int\n    kids: list[\"BTree\"] = field(default_factory=list)  # kids[i]: order i\n\n\ndef link(a: BTree, b: BTree) -> BTree:\n    if b.key < a.key:\n        a, b = b, a\n    a.kids.append(b)  # two order-k trees make one of order k + 1\n    return a\n\n\nForest = list[Optional[BTree]]  # forest[k] is the order-k tree or None\n\n\ndef meld(x: Forest, y: Forest) -> Forest:\n    out: Forest = []\n    carry = None\n    k = 0\n    while k < max(len(x), len(y)) or carry:\n        here = [t for t in (x[k] if k < len(x) else None,\n                            y[k] if k < len(y) else None, carry) if t]\n        carry = link(here.pop(), here.pop()) if len(here) >= 2 else None\n        out.append(here.pop() if here else None)\n        k += 1\n    return out\n\n\ndef insert(f: Forest, key: int) -> Forest:\n    return meld(f, [BTree(key)])\n\n\ndef extract_min(f: Forest) -> tuple[int, Forest]:\n    k = min((k for k, t in enumerate(f) if t), key=lambda k: f[k].key)\n    top = f[k]\n    rest = f[:k] + [None] + f[k + 1:]\n    return top.key, meld(rest, top.kids)  # kids are orders 0 .. k-1",
+      "check": "a: Forest = []\nfor v in [9, 4, 7, 1, 8]:\n    a = insert(a, v)\n\n\ndef size(t):\n    return 1 + sum(size(c) for c in t.kids)\n\n\nassert [bool(t) for t in a] == [True, False, True]  # 5 = 0b101\nassert all(size(t) == 2 ** k for k, t in enumerate(a) if t)\nb: Forest = []\nfor v in [6, 2, 5, 3, 0, 10]:\n    b = insert(b, v)\nh = meld(a, b)\nout = []\nwhile any(h):\n    v, h = extract_min(h)\n    out.append(v)\nassert out == list(range(11)), out"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Boost.Heap (C++)",
+      "where": "boost::heap::binomial_heap, a mergeable, mutable priority queue offering merge, increase, decrease and update through handles."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "pointer",
+      "role": "Each node links to its children (and, for decrease-key, its parent); roots form a list by order."
+    },
+    {
+      "id": "array",
+      "role": "The root list indexed by order, one slot per binary digit of n."
+    },
+    {
+      "term": "comparison",
+      "role": "Decides which root becomes the parent when two trees are linked."
+    }
+  ],
+  "operations": [
+    {
+      "name": "find minimum",
+      "time": "O(log n)",
+      "note": "Scan the at most log2(n) + 1 roots; O(1) if a pointer to the minimum root is maintained."
+    },
+    {
+      "name": "insert",
+      "time": "O(1) amortized",
+      "note": "A binary increment; O(log n) worst case."
+    },
+    {
+      "name": "meld",
+      "time": "O(log n)",
+      "note": "Binary addition of the two root lists."
+    },
+    {
+      "name": "extract minimum",
+      "time": "O(log n)",
+      "note": "Remove the root, meld its children back in."
+    },
+    {
+      "name": "decrease key",
+      "time": "O(log n)",
+      "note": "Bubble up within one tree, which has height at most log2 n."
+    }
+  ],
+  "space": "O(n): one node per item with child, sibling and parent links",
+  "advantages": [
+    "Meld in O(log n) worst case, against O(n) for a binary heap.",
+    "Every bound is worst case, so no single operation causes a latency spike.",
+    "Inserting n items one by one costs O(n) in total."
+  ],
+  "disadvantages": [
+    "Pointer-based nodes: in practice slower and larger than an array binary heap when melding is not needed.",
+    "Find-min is O(log n) unless an extra minimum pointer is maintained through every update.",
+    "Decrease-key is O(log n); a Fibonacci or pairing heap does it in O(1) amortized."
+  ],
+  "often_used_with": [
+    {
+      "id": "priority-queue",
+      "why": "A binomial heap is a mergeable implementation of the priority queue contract."
+    },
+    {
+      "id": "dijkstra",
+      "why": "With decrease-key through handles it can serve as Dijkstra's frontier, at O(log n) per relaxation."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "binary-heap",
+      "difference": "A binary heap is one complete tree in an array with O(n) meld; a binomial heap is a forest of power-of-two trees with O(log n) meld."
+    },
+    {
+      "id": "fibonacci-heap",
+      "difference": "A binomial heap restores one tree per order after every operation; a Fibonacci heap lets trees of equal order pile up and consolidates only on extract-min, which buys O(1) amortized insert and decrease-key."
+    }
+  ]
+}

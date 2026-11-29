@@ -1,0 +1,123 @@
+{
+  "id": "b-plus-tree",
+  "name": "B+ tree",
+  "aliases": [
+    "B plus tree",
+    "B+tree"
+  ],
+  "family": "search-trees",
+  "level": "concrete",
+  "definition": "A B-tree variant in which every key and its value live in the leaves, internal nodes hold only separator keys (copies) and child pointers, and the leaves are linked in key order. A leaf split copies its first right key up; an internal split moves its middle key up.",
+  "diagnosis": "Data only at the leaf level, with internal keys that are copies used for routing, and a sibling chain across the leaves; a range scan descends once and then walks the chain without returning to internal nodes.",
+  "choose_when": "You build an on-disk index that must serve both point lookups and ordered range scans, as nearly every relational database does.",
+  "analogies": [
+    {
+      "title": "Dictionary with thumb tabs",
+      "text": "The thumb tabs and the guide words at the top of each page (internal separators) only tell you where to look; every definition is on the pages themselves (leaves), and you read a range by turning pages forward (the leaf chain).",
+      "breaks": "A dictionary never inserts a page; a B+ tree splits a full leaf and adds a new separator to the level above."
+    },
+    {
+      "title": "Warehouse aisle signs",
+      "text": "Signs at the head of each aisle say which item numbers it holds, but no item is stored on a sign. Shelves within the warehouse run continuously, so collecting items 100 to 400 means walking along the shelves after one look at the signs.",
+      "breaks": "Aisle signs are fixed; separators in a B+ tree are rewritten as leaves split."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "const MAX = 4; // most keys a node may hold before it splits\n\ntype Leaf = { leaf: true; keys: number[]; vals: string[]; next: Leaf | null };\ntype Inner = { leaf: false; keys: number[]; kids: BNode[] };\ntype BNode = Leaf | Inner;\n\n// Child holding k: separators satisfy keys[i - 1] <= k < keys[i].\nconst slot = (keys: number[], k: number): number => {\n  let i = 0;\n  while (i < keys.length && k >= keys[i]) i++;\n  return i;\n};\n\n// Inserts into n; returns [separator, right half] if n split.\nfunction put(n: BNode, k: number, v: string): [number, BNode] | null {\n  const i = slot(n.keys, k);\n  if (n.leaf) {\n    if (n.keys[i - 1] === k) { n.vals[i - 1] = v; return null; }\n    n.keys.splice(i, 0, k);\n    n.vals.splice(i, 0, v);\n    if (n.keys.length <= MAX) return null;\n    const h = n.keys.length >> 1;\n    const r: Leaf = {\n      leaf: true, keys: n.keys.splice(h), vals: n.vals.splice(h),\n      next: n.next,\n    };\n    n.next = r; // keep the leaf chain in key order\n    return [r.keys[0], r]; // copy up: the key also stays in the leaf\n  }\n  const s = put(n.kids[i], k, v);\n  if (!s) return null;\n  n.keys.splice(i, 0, s[0]);\n  n.kids.splice(i + 1, 0, s[1]);\n  if (n.keys.length <= MAX) return null;\n  const h = n.keys.length >> 1;\n  const keys = n.keys.splice(h + 1);\n  const r: Inner = { leaf: false, keys, kids: n.kids.splice(h + 1) };\n  return [n.keys.pop()!, r]; // move up: the key leaves this level\n}\n\nclass BPlusTree {\n  root: BNode = { leaf: true, keys: [], vals: [], next: null };\n\n  set(k: number, v: string): void {\n    const s = put(this.root, k, v);\n    if (s) this.root = { leaf: false, keys: [s[0]], kids: [this.root, s[1]] };\n  }\n\n  // Descend once to the first leaf, then follow the chain.\n  *range(lo: number, hi: number): Generator<[number, string]> {\n    let n: BNode = this.root;\n    while (!n.leaf) n = n.kids[slot(n.keys, lo)];\n    for (let l: Leaf | null = n; l; l = l.next) {\n      for (let i = 0; i < l.keys.length; i++) {\n        if (l.keys[i] > hi) return;\n        if (l.keys[i] >= lo) yield [l.keys[i], l.vals[i]];\n      }\n    }\n  }\n}",
+      "check": "const t = new BPlusTree();\nfor (let i = 0; i < 300; i++) {\n  const k = (i * 7919) % 300;\n  t.set(k, \"v\" + k);\n}\nt.set(7, \"seven\");\nconst all = [...t.range(-1, 1000)];\nif (all.length !== 300) throw new Error(\"count \" + all.length);\nif (all.some(([k], i) => k !== i)) throw new Error(\"order\");\nconst mid = [...t.range(100, 104)].map(([k, v]) => k + v).join();\nif (mid !== \"100v100,101v101,102v102,103v103,104v104\") throw new Error(mid);\nif ([...t.range(7, 7)][0][1] !== \"seven\") throw new Error(\"update\");\nlet n: BNode = t.root;\nlet depth = 0;\nwhile (!n.leaf) { n = n.kids[0]; depth++; }\nif (depth < 3) throw new Error(\"tree did not grow: \" + depth);\nlet leaves = 0;\nfor (let l: Leaf | null = n; l; l = l.next) leaves++;\nif (leaves < 300 / MAX) throw new Error(\"leaf chain \" + leaves);",
+      "note": "Deletion (borrow or merge, then fix the separator above) is omitted; real engines often delete lazily and leave underfull pages."
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass, field\nfrom typing import Iterator, Optional\n\nMAX = 4  # most keys a node may hold before it splits\n\n\n@dataclass\nclass Node:\n    keys: list[int] = field(default_factory=list)\n    vals: list[str] = field(default_factory=list)  # leaves only\n    kids: list[\"Node\"] = field(default_factory=list)  # inner only\n    next: Optional[\"Node\"] = None  # right sibling leaf\n\n\ndef slot(keys: list[int], k: int) -> int:\n    i = 0\n    while i < len(keys) and k >= keys[i]:\n        i += 1\n    return i\n\n\ndef put(n: Node, k: int, v: str) -> Optional[tuple[int, Node]]:\n    i = slot(n.keys, k)\n    if not n.kids:  # leaf\n        if i and n.keys[i - 1] == k:\n            n.vals[i - 1] = v\n            return None\n        n.keys.insert(i, k)\n        n.vals.insert(i, v)\n        if len(n.keys) <= MAX:\n            return None\n        h = len(n.keys) // 2\n        r = Node(n.keys[h:], n.vals[h:], next=n.next)\n        del n.keys[h:], n.vals[h:]\n        n.next = r\n        return r.keys[0], r  # copy up\n    split = put(n.kids[i], k, v)\n    if split is None:\n        return None\n    n.keys.insert(i, split[0])\n    n.kids.insert(i + 1, split[1])\n    if len(n.keys) <= MAX:\n        return None\n    h = len(n.keys) // 2\n    r = Node(n.keys[h + 1:], kids=n.kids[h + 1:])\n    up = n.keys[h]  # move up\n    del n.keys[h:], n.kids[h + 1:]\n    return up, r\n\n\ndef range_scan(root: Node, lo: int, hi: int) -> Iterator[tuple]:\n    n = root\n    while n.kids:\n        n = n.kids[slot(n.keys, lo)]\n    while n is not None:\n        for k, v in zip(n.keys, n.vals):\n            if k > hi:\n                return\n            if k >= lo:\n                yield k, v\n        n = n.next",
+      "check": "root = Node()\n\n\ndef set_(k, v):\n    global root\n    split = put(root, k, v)\n    if split:\n        root = Node([split[0]], kids=[root, split[1]])\n\n\nfor i in range(300):\n    k = (i * 7919) % 300\n    set_(k, f\"v{k}\")\nset_(7, \"seven\")\nitems = list(range_scan(root, -1, 1000))\nassert [k for k, _ in items] == list(range(300))\nassert list(range_scan(root, 100, 102)) == [\n    (100, \"v100\"), (101, \"v101\"), (102, \"v102\")]\nassert list(range_scan(root, 7, 7)) == [(7, \"seven\")]\ndepth, n = 0, root\nwhile n.kids:\n    n, depth = n.kids[0], depth + 1\nassert depth >= 3"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "PostgreSQL",
+      "where": "The default index access method nbtree (src/backend/access/nbtree) is a Lehman and Yao B+ tree: heap tuple pointers only in leaf pages, right-links between siblings on every level."
+    },
+    {
+      "system": "MySQL InnoDB",
+      "where": "The clustered index is a B+ tree whose leaf pages hold the full rows in primary key order; pages on each level are doubly linked for scans."
+    },
+    {
+      "system": "SQLite",
+      "where": "Table b-trees (keyed by rowid) keep all row content in leaf pages; interior pages hold only integer keys and child page numbers."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Each node's sorted keys, values or child pointers fill one page."
+    },
+    {
+      "id": "pointer",
+      "role": "Child links in internal nodes and next links between leaves (page numbers on disk)."
+    },
+    {
+      "id": "singly-linked-list",
+      "role": "The chain of leaves in key order that range scans walk."
+    },
+    {
+      "id": "binary-search",
+      "role": "Finds the child slot or the key inside one node."
+    }
+  ],
+  "operations": [
+    {
+      "name": "point lookup",
+      "time": "O(log n)",
+      "note": "Always descends to a leaf: exactly height page reads."
+    },
+    {
+      "name": "insert",
+      "time": "O(log n)",
+      "note": "A split propagates at most one node per level."
+    },
+    {
+      "name": "delete",
+      "time": "O(log n)",
+      "note": "Borrow or merge, then fix the separator in the parent."
+    },
+    {
+      "name": "range scan of k keys",
+      "time": "O(log n + k)",
+      "note": "One descent, then sequential leaf pages via the sibling links."
+    }
+  ],
+  "space": "O(n); separator keys are duplicated in internal nodes",
+  "advantages": [
+    "Internal nodes carry no values, so fanout per page is higher and the tree shallower than a B-tree with the same page size.",
+    "Range scans and full ordered scans read leaf pages sequentially without revisiting internal nodes.",
+    "Every lookup has the same cost (height reads), which makes query planning predictable."
+  ],
+  "disadvantages": [
+    "A point lookup always goes down to a leaf, even when the key is also present as a separator higher up.",
+    "Separator keys are stored twice (in a leaf and as a copy above).",
+    "Random-key inserts dirty random leaf pages, so write-heavy workloads with random keys favour log-structured designs."
+  ],
+  "often_used_with": [
+    {
+      "id": "write-ahead-log",
+      "why": "Page splits and inserts are logged before the pages are written, so the index survives a crash."
+    },
+    {
+      "id": "binary-search",
+      "why": "Each page is searched with binary search over its sorted keys."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "b-tree",
+      "difference": "A B+ tree keeps values only in leaves and links them; a B-tree keeps values in internal nodes too and has no leaf chain. Database docs often say 'B-tree' for what is structurally a B+ tree."
+    },
+    {
+      "id": "lsm-tree",
+      "difference": "A B+ tree updates sorted pages in place; an LSM tree writes sorted immutable runs sequentially and merges them later, trading read cost for write throughput."
+    }
+  ]
+}

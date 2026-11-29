@@ -1,0 +1,113 @@
+{
+  "id": "unit",
+  "name": "Unit",
+  "aliases": [
+    "unit type",
+    "()",
+    "Unit (Kotlin, Scala)"
+  ],
+  "family": "reference-atoms",
+  "level": "primitive",
+  "definition": "The type with exactly one value, so a value of it carries zero bits of information and needs no storage. It is the result type of a function called only for its effect: () in Rust, Haskell and OCaml, Unit in Kotlin and Scala, and, as a return type, void in TypeScript and C, None in Python.",
+  "diagnosis": "Exactly one value: learning that something has type unit tells you nothing new, so it takes 0 bits. The empty type (never, Rust !) has no value at all, and null is one value among many in a pointer type.",
+  "choose_when": "A function or a generic container needs a type where there is nothing to store: a map used as a set, a promise that only signals completion, a function run for its side effect.",
+  "analogies": [
+    {
+      "title": "A doorbell",
+      "text": "Pressing it sends the same single signal every time: there is no message, only the fact that it rang. A function returning unit is the same: the only news is that it finished.",
+      "breaks": "Hearing the bell is information (someone rang now); a unit value carries none, its arrival is signalled by the call returning, not by the value."
+    },
+    {
+      "title": "A one-option menu",
+      "text": "A canteen offers exactly one dish. Writing the order on a ticket is pointless, since the cook knows what it is before reading it, so the ticket needs no space: that is a 0-bit type."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// TypeScript's unit value is undefined; as a return type, void.\ntype Unit = undefined;\n\nfunction log(lines: string[], line: string): void {\n  lines.push(line); // run for its effect, returns undefined\n}\n\n// A map whose values carry no information is a set.\nconst seen = new Map<string, Unit>();\nfor (const word of [\"a\", \"b\", \"a\"]) seen.set(word, undefined);\n\n// Promise<void> only signals \"done\"; it carries no result.\nasync function flush(queue: string[]): Promise<void> {\n  queue.length = 0;\n}\n\nconst queue = [\"x\", \"y\"];\nconst done = await flush(queue); // undefined\n\n// Every unit value equals every other: there is only one.\nconst same = (a: Unit, b: Unit): boolean => a === b;",
+      "check": "const lines: string[] = [];\nconst r = log(lines, 'hi');\nif (r !== undefined || lines.length !== 1) throw new Error('void');\nif (seen.size !== 2 || [...seen.keys()].join() !== 'a,b') throw new Error('set');\nif (done !== undefined || queue.length !== 0) throw new Error('promise');\nif (!same(undefined, undefined)) throw new Error('one value');"
+    },
+    {
+      "language": "python",
+      "code": "# None is the only instance of NoneType: Python's unit value.\ndef log(lines: list[str], line: str) -> None:\n    lines.append(line)  # no return statement: returns None\n\n\nlines: list[str] = []\nresult = log(lines, \"started\")  # None\nonly = type(None)() is None     # True: NoneType has one value\n\n# A dict whose values are all None is a set with insertion order.\nseen = dict.fromkeys([\"a\", \"b\", \"a\"])  # {\"a\": None, \"b\": None}\n\n\n# An optional result is T plus unit: int | None.\ndef find(xs: list[int], target: int) -> int | None:\n    for i, x in enumerate(xs):\n        if x == target:\n            return i\n    return None",
+      "check": "assert result is None and lines == [\"started\"]\nassert only\nassert list(seen) == [\"a\", \"b\"] and set(seen.values()) == {None}\nassert find([4, 5, 6], 5) == 1 and find([4], 9) is None"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Rust",
+      "where": "() is the unit type and size_of::<()>() is 0; HashSet<T> is implemented as a HashMap<T, ()>."
+    },
+    {
+      "system": "Go",
+      "where": "struct{} has size 0; map[string]struct{} is the idiomatic set, and chan struct{} signals events with no payload."
+    },
+    {
+      "system": "Kotlin and Scala",
+      "where": "Unit is the return type of a function with no useful result; Kotlin's Unit is a singleton object, Scala's value is written ()."
+    },
+    {
+      "system": "Haskell",
+      "where": "() is the type and its only value; main :: IO () is an action run only for its effects."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "bit",
+      "role": "None of them: a type with one possible value needs log2(1) = 0 bits."
+    }
+  ],
+  "operations": [
+    {
+      "name": "construct, compare",
+      "time": "O(1)",
+      "note": "There is one value, so every comparison is true and nothing is stored or copied."
+    }
+  ],
+  "space": "0 bytes in Rust and Go; a shared singleton in Python, Kotlin and JavaScript",
+  "bit_layout": {
+    "width_bits": 0,
+    "width_note": "Always 0 bits: one possible value needs log2(1) = 0. Languages that box it (Python None, Kotlin Unit) still store only a pointer to one shared object.",
+    "fields": [],
+    "example": {
+      "value": "()",
+      "bits": "",
+      "note": "No bits: the value is known from the type alone."
+    }
+  },
+  "advantages": [
+    "Makes \"no result\" an ordinary type, so generic code (Result<(), E>, Promise<void>, Map<K, ()>) needs no special case for it.",
+    "Costs no memory where the language lays out types itself: a HashMap<K, ()> stores only keys.",
+    "Distinguishes \"returns, with nothing to say\" from \"never returns\" (the empty type) in a signature."
+  ],
+  "disadvantages": [
+    "Languages disagree on its spelling and status: C's void is not a value you can store, while Rust's () and Python's None are.",
+    "Where it is boxed (Python None, Kotlin Unit) it still costs a pointer per stored value.",
+    "Python's None doubles as null, so a function returning None cannot tell \"finished\" from \"found nothing\" by its result."
+  ],
+  "often_used_with": [
+    {
+      "id": "set",
+      "why": "A set is commonly a map whose values are unit: Rust's HashSet<T> wraps HashMap<T, ()>, Go uses map[K]struct{}."
+    },
+    {
+      "id": "promise",
+      "why": "A Promise<void> or Future<()> carries no value and only reports completion or failure."
+    },
+    {
+      "id": "result",
+      "why": "Result<(), E> types an operation that either succeeds with nothing to report or fails with an error."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "null",
+      "difference": "null is one value inside a pointer type, meaning no target; unit is a type of its own whose single value carries no information."
+    },
+    {
+      "id": "option",
+      "difference": "Option<T> is T plus one extra value; unit is that one value alone, and Option<()> has two values, like a boolean."
+    }
+  ]
+}

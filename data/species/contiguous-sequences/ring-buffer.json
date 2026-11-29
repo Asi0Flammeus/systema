@@ -1,0 +1,125 @@
+{
+  "id": "ring-buffer",
+  "name": "Ring buffer",
+  "aliases": [
+    "circular buffer",
+    "circular queue",
+    "cyclic buffer"
+  ],
+  "family": "contiguous-sequences",
+  "level": "concrete",
+  "definition": "A fixed-capacity array used as a FIFO in which the read position (head) and write position wrap around modulo the capacity, so elements are added at one end and removed at the other without ever shifting. When full it either rejects the write or overwrites the oldest element.",
+  "diagnosis": "Fixed capacity with wrapping indices: the logical start moves through the array instead of the data moving, so both ends cost O(1) and memory is allocated once.",
+  "choose_when": "A producer and a consumer exchange a bounded stream (audio samples, log lines, kernel to user events) and you want no allocation after start-up and O(1) at both ends.",
+  "analogies": [
+    {
+      "title": "Sushi conveyor belt",
+      "text": "A fixed number of plate slots circle past the chef (writer) and the diners (reader). The chef puts a plate in the next empty slot, diners take the oldest plate, and nothing on the belt is ever shuffled.",
+      "breaks": "On a belt the slots physically move; in a ring buffer the slots stay put and the two indices move."
+    },
+    {
+      "title": "Rotating duty roster",
+      "text": "A roster of seven days is reused week after week; after Sunday the pen goes back to Monday and overwrites last week's entry.",
+      "breaks": "A roster always overwrites; a ring buffer may instead refuse the write when the reader has not caught up."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class RingBuffer<T> {\n  private readonly slots: (T | undefined)[];\n  private head = 0; // index of the oldest element\n  private count = 0;\n\n  constructor(readonly capacity: number) {\n    this.slots = new Array<T | undefined>(capacity);\n  }\n\n  get length(): number {\n    return this.count;\n  }\n\n  // Returns false when full instead of overwriting.\n  push(value: T): boolean {\n    if (this.count === this.capacity) return false;\n    this.slots[(this.head + this.count) % this.capacity] = value;\n    this.count++;\n    return true;\n  }\n\n  shift(): T | undefined {\n    if (this.count === 0) return undefined;\n    const value = this.slots[this.head];\n    this.slots[this.head] = undefined; // release the reference\n    this.head = (this.head + 1) % this.capacity;\n    this.count--;\n    return value;\n  }\n\n  at(i: number): T | undefined {\n    if (i < 0 || i >= this.count) return undefined;\n    return this.slots[(this.head + i) % this.capacity];\n  }\n}",
+      "check": "const r = new RingBuffer<number>(3);\nfor (const v of [1, 2, 3]) if (!r.push(v)) throw new Error('push');\nif (r.push(4)) throw new Error('should be full');\nif (r.shift() !== 1) throw new Error('fifo');\nif (!r.push(4)) throw new Error('slot not reused');\nif (r.at(0) !== 2 || r.at(2) !== 4 || r.at(3) !== undefined) {\n  throw new Error('at');\n}\nconst out = [r.shift(), r.shift(), r.shift(), r.shift()];\nif (out.join(',') !== '2,3,4,') throw new Error('order ' + out);"
+    },
+    {
+      "language": "python",
+      "code": "from collections import deque\n\n\nclass RingBuffer:\n    \"\"\"Fixed capacity; when full, a new value overwrites the oldest.\"\"\"\n\n    def __init__(self, capacity: int) -> None:\n        self.slots: list[object] = [None] * capacity\n        self.head = 0  # index of the oldest element\n        self.count = 0\n\n    def push(self, value: object) -> None:\n        cap = len(self.slots)\n        self.slots[(self.head + self.count) % cap] = value\n        if self.count < cap:\n            self.count += 1\n        else:\n            self.head = (self.head + 1) % cap  # oldest overwritten\n\n    def items(self) -> list[object]:\n        cap = len(self.slots)\n        return [self.slots[(self.head + i) % cap]\n                for i in range(self.count)]\n\n\n# deque(maxlen=n) has the same overwrite-oldest behaviour, though\n# CPython stores a deque as linked blocks, not one array.\nlast3: deque[int] = deque(maxlen=3)\nfor n in range(5):\n    last3.append(n)",
+      "check": "r = RingBuffer(3)\nr.push(1)\nr.push(2)\nassert r.items() == [1, 2]\nfor v in (3, 4, 5):\n    r.push(v)\nassert r.items() == [3, 4, 5] and r.head == 2\nassert list(last3) == [2, 3, 4]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Linux kernel",
+      "where": "kfifo (include/linux/kfifo.h) is a power-of-two ring buffer with in and out indices; io_uring's submission and completion queues are ring buffers shared with user space."
+    },
+    {
+      "system": "Go runtime",
+      "where": "A buffered channel (hchan in runtime/chan.go) keeps its elements in a circular buffer indexed by sendx and recvx."
+    },
+    {
+      "system": "LMAX Disruptor",
+      "where": "RingBuffer is a preallocated array with sequence counters, used for inter-thread messaging."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.ArrayDeque is a circular array with head and tail indices that doubles its capacity when full."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The fixed block of capacity slots, allocated once."
+    },
+    {
+      "term": "modular arithmetic",
+      "role": "(head + i) mod capacity maps a logical position to a slot; a power-of-two capacity turns it into a bit mask."
+    }
+  ],
+  "operations": [
+    {
+      "name": "push at the tail",
+      "time": "O(1)",
+      "note": "When full: reject, block, or overwrite the oldest, depending on the policy."
+    },
+    {
+      "name": "pop from the head",
+      "time": "O(1)"
+    },
+    {
+      "name": "read the i-th oldest element",
+      "time": "O(1)"
+    },
+    {
+      "name": "grow capacity",
+      "time": "O(n)",
+      "note": "Only in resizable variants such as ArrayDeque: copy into a larger array and unwrap."
+    }
+  ],
+  "space": "O(capacity), allocated once",
+  "advantages": [
+    "No allocation and no element movement after creation.",
+    "O(1) at both ends, unlike a dynamic array where removing from the front shifts everything.",
+    "With one producer and one consumer, it can be made lock-free with only two atomic indices."
+  ],
+  "disadvantages": [
+    "Capacity is fixed: a burst larger than the buffer is dropped, blocked, or overwrites unread data.",
+    "Contents can wrap past the end of the array, so they are not one contiguous slice without copying or a mirrored mapping.",
+    "Telling full from empty needs a separate count or one deliberately unused slot."
+  ],
+  "often_used_with": [
+    {
+      "id": "producer-consumer",
+      "why": "The bounded buffer between producers and consumers is usually a ring buffer."
+    },
+    {
+      "id": "queue",
+      "why": "A ring buffer is the standard array representation of a bounded queue."
+    },
+    {
+      "id": "sliding-window",
+      "why": "The last k samples of a stream sit in a ring buffer of capacity k."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "queue",
+      "difference": "Queue is the FIFO contract; a ring buffer is one fixed-capacity array layout that implements it, among others such as a linked list."
+    },
+    {
+      "id": "dynamic-array",
+      "difference": "A dynamic array grows at the end and never wraps; a ring buffer has fixed capacity and moves its start index."
+    },
+    {
+      "id": "deque",
+      "difference": "A deque allows push and pop at both ends; a ring buffer used as a FIFO adds at one end and removes at the other, though the same layout can serve a deque."
+    }
+  ]
+}

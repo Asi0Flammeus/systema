@@ -1,0 +1,110 @@
+{
+  "id": "fenwick-tree",
+  "name": "Fenwick tree",
+  "aliases": [
+    "binary indexed tree",
+    "BIT"
+  ],
+  "family": "range-and-spatial-trees",
+  "level": "concrete",
+  "definition": "An array tree[1..n] in which cell i stores the sum of the values at positions (i - lowbit(i), i], where lowbit(i) = i & -i is the lowest set bit of i. A prefix sum adds the cells reached by repeatedly clearing the lowest set bit of the index; a point update adds to the cells reached by repeatedly adding it.",
+  "diagnosis": "Cell i covers exactly lowbit(i) positions ending at i, so a prefix of length p is the sum of one cell per set bit of p. It answers prefixes only: an arbitrary range [l, r) needs an inverse operation, as prefix(r) - prefix(l).",
+  "choose_when": "You need prefix sums or range sums over an array that receives point updates, in n + 1 cells and a few lines of code: cumulative frequency tables, counting inversions, order statistics over small integer keys.",
+  "analogies": [
+    {
+      "title": "Measuring with power-of-two rulers",
+      "text": "To measure 13 cm you lay an 8 cm, a 4 cm and a 1 cm ruler end to end, one per set bit of 13. The tree keeps, at each position, the total of the block whose length is that position's lowest set bit, and a prefix is covered by at most log2 n such blocks.",
+      "breaks": "Rulers can be laid anywhere; each cell is fixed to the block that ends at its own index."
+    },
+    {
+      "title": "Running totals in a diary",
+      "text": "A diary keeps, on some days, the total since the last milestone: every 2nd day the last 2 days, every 4th day the last 4, every 8th the last 8. The running total for day 13 reads days 8, 12 and 13 instead of all thirteen pages.",
+      "breaks": "Real calendars do not align periods to powers of two, and correcting one day here means updating every later milestone that includes it."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class FenwickTree {\n  private tree: number[];\n\n  constructor(n: number) {\n    this.tree = new Array(n + 1).fill(0); // cell 0 unused\n  }\n\n  // values[i] += delta, for 0 <= i < n.\n  add(i: number, delta: number): void {\n    for (let k = i + 1; k < this.tree.length; k += k & -k) {\n      this.tree[k] += delta;\n    }\n  }\n\n  // Sum of values[0..end), half-open.\n  prefixSum(end: number): number {\n    let sum = 0;\n    for (let k = end; k > 0; k -= k & -k) sum += this.tree[k];\n    return sum;\n  }\n\n  rangeSum(l: number, r: number): number {\n    return this.prefixSum(r) - this.prefixSum(l);\n  }\n}",
+      "check": "let seed = 11;\nconst rand = (m: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % m;\nconst n = 50, vals = new Array(n).fill(0), ft = new FenwickTree(n);\nfor (let t = 0; t < 500; t++) {\n  const i = rand(n), d = rand(21) - 10;\n  vals[i] += d; ft.add(i, d);\n  const a = rand(n + 1), b = rand(n + 1), l = Math.min(a, b), r = Math.max(a, b);\n  const want = vals.slice(l, r).reduce((x: number, y: number) => x + y, 0);\n  if (ft.rangeSum(l, r) !== want) throw new Error('range ' + l + ' ' + r);\n}\nif (ft.prefixSum(0) !== 0) throw new Error('empty prefix');",
+      "note": "k & -k isolates the lowest set bit because negation is two's complement: -k = ~k + 1."
+    },
+    {
+      "language": "python",
+      "code": "class FenwickTree:\n    def __init__(self, n: int) -> None:\n        self.tree = [0] * (n + 1)  # cell 0 unused\n\n    @classmethod\n    def from_values(cls, values: list[int]) -> \"FenwickTree\":\n        \"\"\"O(n) build: each cell pushes its total to the next cover.\"\"\"\n        ft = cls(len(values))\n        t = ft.tree\n        for i, v in enumerate(values, 1):\n            t[i] += v\n            parent = i + (i & -i)\n            if parent < len(t):\n                t[parent] += t[i]\n        return ft\n\n    def add(self, i: int, delta: int) -> None:\n        k = i + 1\n        while k < len(self.tree):\n            self.tree[k] += delta\n            k += k & -k\n\n    def prefix_sum(self, end: int) -> int:\n        \"\"\"Sum of values[0:end].\"\"\"\n        total, k = 0, end\n        while k > 0:\n            total += self.tree[k]\n            k -= k & -k\n        return total",
+      "check": "import random\nrng = random.Random(5)\nvals = [rng.randrange(-9, 10) for _ in range(40)]\nft = FenwickTree.from_values(vals)\nfor _ in range(300):\n    i, d = rng.randrange(40), rng.randrange(-5, 6)\n    vals[i] += d\n    ft.add(i, d)\n    e = rng.randrange(41)\n    assert ft.prefix_sum(e) == sum(vals[:e]), e\nassert FenwickTree.from_values([3, 1, 4, 1, 5]).tree == [0, 3, 4, 4, 9, 5]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "AtCoder Library",
+      "where": "atcoder/fenwicktree.hpp provides fenwick_tree<T> with add(p, x) and sum(l, r), the range sum computed as a difference of two prefix sums."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The n + 1 cells; the tree structure exists only in index arithmetic, with no pointers."
+    },
+    {
+      "id": "signed-integer",
+      "role": "i & -i extracts the lowest set bit, which relies on two's complement negation of the index."
+    },
+    {
+      "term": "invertible associative operation",
+      "role": "Addition (or xor) with its inverse turns two prefix answers into a range answer."
+    }
+  ],
+  "operations": [
+    {
+      "name": "point add",
+      "time": "O(log n)"
+    },
+    {
+      "name": "prefix sum",
+      "time": "O(log n)"
+    },
+    {
+      "name": "range sum",
+      "time": "O(log n)",
+      "note": "Two prefix sums and one subtraction; needs an invertible operation."
+    },
+    {
+      "name": "build from n values",
+      "time": "O(n)",
+      "note": "Each cell adds its total into the next cell that covers it."
+    },
+    {
+      "name": "smallest prefix reaching a target sum",
+      "time": "O(log n)",
+      "note": "Binary lifting over the cells, valid when all values are non-negative."
+    }
+  ],
+  "space": "O(n): exactly n + 1 cells",
+  "advantages": [
+    "Exactly n + 1 cells and no pointers, half the memory of a bottom-up segment tree.",
+    "Both operations are short loops over one array, about ten lines in total.",
+    "Generalises to d dimensions by nesting the loops, at O(log^d n) per operation."
+  ],
+  "disadvantages": [
+    "Range min or max over arbitrary ranges is not supported, because min has no inverse.",
+    "Range update together with range query needs two trees and a derived formula.",
+    "Positions are fixed at construction; sparse or large keys must first be compressed to 0..n-1."
+  ],
+  "often_used_with": [
+    {
+      "id": "binary-search",
+      "why": "Finding the first prefix that reaches a target can binary-search over prefixSum in O(log^2 n), or walk the tree by binary lifting in O(log n)."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "segment-tree",
+      "difference": "A Fenwick tree stores n cells each covering a block ending at its index and answers prefixes; a segment tree stores a node per halved range and answers any range without an inverse."
+    },
+    {
+      "id": "prefix-sum",
+      "difference": "A prefix-sum array stores every prefix and answers in O(1) but an update rewrites O(n) entries; a Fenwick tree stores partial blocks so both cost O(log n)."
+    }
+  ]
+}

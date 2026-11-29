@@ -1,0 +1,108 @@
+{
+  "id": "worker-pool",
+  "name": "Worker pool",
+  "aliases": [
+    "thread pool",
+    "executor"
+  ],
+  "family": "concurrency-primitives",
+  "level": "pattern",
+  "tags": [
+    "concurrency",
+    "throttling"
+  ],
+  "definition": "A fixed or bounded set of long-lived workers (threads, processes or async loops) that take submitted tasks from a shared queue and run them, so at most pool-size tasks execute at once and the cost of starting a worker is paid once rather than per task.",
+  "diagnosis": "Concurrency is capped by the number of workers, not by the number of tasks, and callers submit tasks to the pool rather than to a particular worker; workers survive from one task to the next.",
+  "choose_when": "You have many independent tasks and must cap how many run at once (CPU cores, open connections, an API's limits) while reusing expensive threads or processes.",
+  "analogies": [
+    {
+      "title": "Bank tellers and one queue",
+      "text": "Customers (tasks) join a single line (the queue); the next free teller (worker) of a fixed number calls the head of the line, serves them, then calls the next.",
+      "breaks": "Tellers rest between customers; idle workers block on the queue at almost no cost."
+    },
+    {
+      "title": "Car-wash bays",
+      "text": "A wash has four bays (pool size); cars queue at the entrance and take whichever bay frees up. Building a fifth bay is expensive, so the four are reused all day.",
+      "breaks": "A car-wash queue is visible; a pool's queue can grow unseen unless it is bounded."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "async function runPool<T>(\n  tasks: (() => Promise<T>)[],\n  size: number,\n): Promise<T[]> {\n  const results: T[] = new Array(tasks.length);\n  let next = 0;\n  const worker = async (): Promise<void> => {\n    while (next < tasks.length) {\n      const i = next++; // claim a task; no await between check and claim\n      results[i] = await tasks[i]();\n    }\n  };\n  const count = Math.min(size, tasks.length);\n  await Promise.all(Array.from({ length: count }, worker));\n  return results;\n}",
+      "check": "let active = 0;\nlet peak = 0;\nconst tasks = Array.from({ length: 10 }, (_, i) => async () => {\n  active++;\n  peak = Math.max(peak, active);\n  for (let k = 0; k <= i % 3; k++) await Promise.resolve();\n  active--;\n  return i * i;\n});\nconst out = await runPool(tasks, 3);\nif (out.join() !== \"0,1,4,9,16,25,36,49,64,81\") throw new Error(\"\" + out);\nif (peak !== 3) throw new Error(\"peak concurrency \" + peak);\nif ((await runPool([], 4)).length !== 0) throw new Error(\"empty\");",
+      "note": "One rejected task rejects the result, but the other workers keep draining the queue."
+    },
+    {
+      "language": "python",
+      "code": "import queue\nimport threading\nfrom concurrent.futures import ThreadPoolExecutor\n\nwith ThreadPoolExecutor(max_workers=3) as pool:\n    squares = list(pool.map(lambda n: n * n, range(10)))\n\n\n# The core: N threads looping over one task queue.\ndef start_pool(size: int, tasks: \"queue.Queue\") -> list[threading.Thread]:\n    def worker() -> None:\n        while True:\n            job = tasks.get()\n            if job is None:  # sentinel: shut this worker down\n                return\n            job()\n\n    threads = [threading.Thread(target=worker) for _ in range(size)]\n    for t in threads:\n        t.start()\n    return threads",
+      "check": "assert squares == [n * n for n in range(10)], squares\nq = queue.Queue()\nlock = threading.Lock()\nstate = {\"active\": 0, \"peak\": 0, \"done\": 0}\ndef job():\n    with lock:\n        state[\"active\"] += 1\n        state[\"peak\"] = max(state[\"peak\"], state[\"active\"])\n    with lock:\n        state[\"active\"] -= 1\n        state[\"done\"] += 1\nfor _ in range(50):\n    q.put(job)\nts = start_pool(3, q)\nfor _ in ts:\n    q.put(None)\nfor t in ts:\n    t.join(timeout=5)\nassert state[\"done\"] == 50 and state[\"peak\"] <= 3, state"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.util.concurrent.ThreadPoolExecutor, created by Executors.newFixedThreadPool(n); submit returns a Future."
+    },
+    {
+      "system": "Python",
+      "where": "concurrent.futures.ThreadPoolExecutor and ProcessPoolExecutor, and multiprocessing.Pool for CPU-bound work."
+    },
+    {
+      "system": "Node.js",
+      "where": "libuv runs file system, DNS lookup and some crypto work on a thread pool of 4 threads by default, sized by UV_THREADPOOL_SIZE."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "queue",
+      "role": "Holds submitted tasks until a worker is free."
+    },
+    {
+      "id": "producer-consumer",
+      "role": "Callers produce tasks and the workers consume them through the shared queue."
+    },
+    {
+      "term": "thread",
+      "role": "Each worker is a long-lived thread, process or async loop."
+    }
+  ],
+  "operations": [
+    {
+      "name": "submit",
+      "time": "O(1)",
+      "note": "Enqueue; a bounded queue may block or reject when full."
+    }
+  ],
+  "space": "O(workers + queued tasks)",
+  "advantages": [
+    "Caps resource use: at most pool-size tasks hold a CPU, a connection or memory at once.",
+    "Thread or process start-up is paid once per worker, not once per task.",
+    "Submitters get futures back, so they can wait on results without managing threads."
+  ],
+  "disadvantages": [
+    "A task that waits on another task submitted to the same full pool deadlocks it (thread starvation).",
+    "An unbounded task queue hides overload until memory runs out; a bounded one forces a rejection policy.",
+    "Thread-local state set by one task leaks into the next task run on the same worker."
+  ],
+  "often_used_with": [
+    {
+      "id": "promise",
+      "why": "Each submission returns a future or promise that settles when a worker finishes the task."
+    },
+    {
+      "id": "map-filter-reduce",
+      "why": "A parallel map splits the input into tasks, runs them on the pool, and reduces the results."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "producer-consumer",
+      "difference": "Producer-consumer is any hand-off through a bounded buffer; a worker pool is the specific case where the consumers are a fixed set of reusable executors of arbitrary tasks."
+    },
+    {
+      "id": "event-loop",
+      "difference": "A pool runs up to n tasks truly in parallel on n workers; an event loop runs one callback at a time and interleaves them."
+    }
+  ]
+}

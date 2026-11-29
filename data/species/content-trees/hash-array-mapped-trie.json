@@ -1,0 +1,128 @@
+{
+  "id": "hash-array-mapped-trie",
+  "name": "Hash array mapped trie",
+  "aliases": [
+    "HAMT"
+  ],
+  "family": "content-trees",
+  "level": "concrete",
+  "definition": "A trie keyed by the bits of each key's hash, consuming a fixed number of bits per level (usually 5, for 32 branches), in which each internal node stores a bitmap of the branches that exist plus a compact array of only those children: the child for branch b sits at index popcount(bitmap & ((1 << b) - 1)). Usually persistent: an update copies only the nodes on one root-to-leaf path.",
+  "diagnosis": "Hash bits choose the path, and a bitmap with popcount packs each 32-way node down to its present children. Unlike a hash table there is no bucket array to resize; unlike a plain trie the path comes from a hash, not from the key's own symbols.",
+  "choose_when": "You need an immutable map or set whose updates return a new version sharing almost everything with the old one (functional languages, undo, snapshots read by other threads) at close to hash-table lookup speed.",
+  "analogies": [
+    {
+      "title": "Postal sorting by code digits",
+      "text": "Each sorting office reads the next digit of the postal code and passes the letter to one of its outgoing bins, but it only has bins for the digits actually in use. After a few offices the letter is at its street.",
+      "breaks": "Postal codes follow geography, so neighbours share prefixes; hash bits scatter similar keys on purpose."
+    },
+    {
+      "title": "Revising a ring binder",
+      "text": "To change one page of a binder shared with colleagues, you reprint that page, the section divider that lists it and the table of contents; every other page is shared by the old and the new binder.",
+      "breaks": "A binder has one level of sections; a HAMT copies one node per level, up to about seven levels for 32-bit hashes."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Leaf<V> = { kind: \"leaf\"; hash: number; pairs: [string, V][] };\ntype Branch<V> = { kind: \"branch\"; bitmap: number; kids: Trie<V>[] };\ntype Trie<V> = Leaf<V> | Branch<V>;\n\nfunction hash(key: string): number { // FNV-1a, 32 bits\n  let h = 0x811c9dc5;\n  for (let i = 0; i < key.length; i++) {\n    h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);\n  }\n  return h >>> 0;\n}\n\nconst popcount = (x: number): number => {\n  let n = 0;\n  for (; x; x &= x - 1) n++;\n  return n;\n};\nconst slot = (h: number, shift: number) => 1 << ((h >>> shift) & 31);\n\nfunction get<V>(t: Trie<V> | null, key: string): V | undefined {\n  const h = hash(key);\n  for (let shift = 0; t; shift += 5) {\n    if (t.kind === \"leaf\") return t.pairs.find(([k]) => k === key)?.[1];\n    const bit = slot(h, shift);\n    if (!(t.bitmap & bit)) return undefined;\n    t = t.kids[popcount(t.bitmap & (bit - 1))];\n  }\n  return undefined;\n}\n\n// Returns a new trie; the old one is untouched.\nfunction set<V>(t: Trie<V> | null, key: string, value: V,\n                h = hash(key), shift = 0): Trie<V> {\n  if (!t) return { kind: \"leaf\", hash: h, pairs: [[key, value]] };\n  if (t.kind === \"leaf\") {\n    if (t.hash === h) { // same key, or a full 32-bit collision\n      const rest = t.pairs.filter(([k]) => k !== key);\n      return { ...t, pairs: [...rest, [key, value]] };\n    }\n    const pushed: Branch<V> =\n      { kind: \"branch\", bitmap: slot(t.hash, shift), kids: [t] };\n    return set(pushed, key, value, h, shift);\n  }\n  const bit = slot(h, shift);\n  const i = popcount(t.bitmap & (bit - 1));\n  const kids = [...t.kids];\n  if (t.bitmap & bit) kids[i] = set(kids[i], key, value, h, shift + 5);\n  else kids.splice(i, 0, set(null, key, value, h, shift + 5));\n  return { kind: \"branch\", bitmap: t.bitmap | bit, kids };\n}",
+      "check": "let t: Trie<number> | null = null;\nfor (let i = 0; i < 3000; i++) t = set(t, 'k' + i, i);\nconst v1 = t;\nt = set(t, 'k7', -7);\nfor (let i = 0; i < 3000; i++) {\n  if (get(t, 'k' + i) !== (i === 7 ? -7 : i)) throw new Error('get k' + i);\n  if (get(v1, 'k' + i) !== i) throw new Error('old version changed at k' + i);\n}\nif (get(t, 'missing') !== undefined) throw new Error('missing key found');\nconst pair: [string, string] = ['k940426089', 'k587758895'];\nif (hash(pair[0]) !== hash(pair[1])) throw new Error('test keys should collide under FNV-1a');\nlet c = set(set(null, pair[0], 1), pair[1], 2);\nc = set(c, 'other', 3);\nif (get(c, pair[0]) !== 1 || get(c, pair[1]) !== 2 || get(c, 'other') !== 3) throw new Error('collision bucket');",
+      "note": "Five hash bits per level: shifts 0, 5, ..., 30, so at most seven levels. Keys with equal 32-bit hashes share one leaf."
+    },
+    {
+      "language": "python",
+      "code": "def get(node, key, h=None, shift=0):\n    \"\"\"node is None, a leaf tuple (hash, {key: value}) or a branch\n    tuple (bitmap, [children]) with one child per set bit.\"\"\"\n    h = hash(key) & 0xFFFFFFFF if h is None else h\n    while node is not None:\n        first, rest = node\n        if isinstance(rest, dict):  # leaf\n            return rest.get(key)\n        bit = 1 << ((h >> shift) & 31)\n        if not first & bit:\n            return None\n        node = rest[(first & (bit - 1)).bit_count()]\n        shift += 5\n    return None\n\n\ndef assoc(node, key, value, h=None, shift=0):\n    \"\"\"Return a new trie with key bound to value; node is unchanged.\"\"\"\n    h = hash(key) & 0xFFFFFFFF if h is None else h\n    if node is None:\n        return (h, {key: value})\n    first, rest = node\n    if isinstance(rest, dict):\n        if first == h:\n            return (h, {**rest, key: value})\n        pushed = (1 << ((first >> shift) & 31), [node])\n        return assoc(pushed, key, value, h, shift)\n    bit = 1 << ((h >> shift) & 31)\n    i = (first & (bit - 1)).bit_count()\n    kids = list(rest)\n    if first & bit:\n        kids[i] = assoc(kids[i], key, value, h, shift + 5)\n    else:\n        kids.insert(i, assoc(None, key, value, h, shift + 5))\n    return (first | bit, kids)",
+      "check": "t = None\nfor i in range(2000):\n    t = assoc(t, f\"k{i}\", i)\nv1 = t\nt = assoc(t, \"k5\", -5)\nassert all(get(t, f\"k{i}\") == (-5 if i == 5 else i) for i in range(2000))\nassert all(get(v1, f\"k{i}\") == i for i in range(2000))\nassert get(t, \"absent\") is None\nc = assoc(assoc(None, \"x\", 1, h=42), \"y\", 2, h=42)\nassert get(c, \"x\", h=42) == 1 and get(c, \"y\", h=42) == 2",
+      "note": "Uses the built-in hash truncated to 32 bits; the h parameter lets the check force a full collision."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Clojure",
+      "where": "clojure.lang.PersistentHashMap, the default persistent map, is Bagwell's HAMT with 32-way bitmap-indexed nodes."
+    },
+    {
+      "system": "Erlang/OTP",
+      "where": "Maps with more than 32 keys are stored as a HAMT (since OTP 18); smaller maps are flat sorted arrays."
+    },
+    {
+      "system": "Haskell unordered-containers",
+      "where": "Data.HashMap is a HAMT with bitmap-indexed nodes of up to 32 children and collision leaves."
+    },
+    {
+      "system": "Scala",
+      "where": "Since 2.13, scala.collection.immutable.HashMap uses CHAMP, a HAMT variant that keeps inline entries and sub-nodes in separate regions of each node's array."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "trie",
+      "role": "The shape: each level consumes the next chunk of the key, here of its hash."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "The 32-bit hash and the 32-bit occupancy bitmap of each branch node."
+    },
+    {
+      "id": "array",
+      "role": "Each branch packs only its present children, located by popcount."
+    },
+    {
+      "term": "hash function",
+      "role": "Spreads keys so that branches fill evenly and depth stays near log32 n."
+    }
+  ],
+  "operations": [
+    {
+      "name": "lookup",
+      "time": "O(log32 n)",
+      "note": "At most seven levels for 32-bit hashes; effectively constant."
+    },
+    {
+      "name": "persistent insert or update",
+      "time": "O(log32 n)",
+      "space": "O(log32 n)",
+      "note": "Copies one node per level, each up to 32 slots."
+    },
+    {
+      "name": "persistent delete",
+      "time": "O(log32 n)",
+      "note": "Collapses a branch left with one leaf."
+    },
+    {
+      "name": "iterate all entries",
+      "time": "O(n)",
+      "note": "In hash order, not insertion or key order."
+    }
+  ],
+  "space": "O(n), with no empty slots: each node is sized to its present children",
+  "advantages": [
+    "Updates return a new version in O(log32 n) time and space, sharing the rest with the previous version.",
+    "No resizing pauses: the trie grows one node at a time, unlike a hash table's O(n) rehash.",
+    "Sparse nodes cost one 32-bit bitmap plus their present children, not 32 slots."
+  ],
+  "disadvantages": [
+    "Lookups follow several pointers, so they are slower than a flat open-addressing table by a constant factor.",
+    "Each update allocates a new node per level, which pressures the garbage collector under heavy writes.",
+    "Iteration order follows hashes, so it is neither sorted nor insertion order."
+  ],
+  "often_used_with": [
+    {
+      "id": "map",
+      "why": "It is the usual layout behind the persistent map contract in functional languages."
+    },
+    {
+      "id": "set",
+      "why": "The same trie without values gives a persistent set."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "trie",
+      "difference": "A trie branches on the key's own symbols and supports prefix search; a HAMT branches on hash bits, so it has no prefix or ordered queries."
+    },
+    {
+      "id": "chained-hash-table",
+      "difference": "A hash table indexes one array by hash and mutates in place with occasional O(n) resizes; a HAMT nests small arrays by hash chunk and copies a path per update."
+    }
+  ]
+}

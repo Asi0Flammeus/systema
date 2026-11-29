@@ -1,0 +1,126 @@
+{
+  "id": "cons-list",
+  "name": "Cons list",
+  "aliases": [
+    "persistent list",
+    "immutable linked list",
+    "functional list"
+  ],
+  "family": "linked-sequences",
+  "level": "concrete",
+  "definition": "An immutable singly linked list built from cons cells, each pairing a head element with a tail that is itself a cons list or the empty list. Prepending creates one new cell that shares the entire existing list as its tail, so every earlier version stays valid.",
+  "diagnosis": "Immutable cells with structural sharing: no operation ever changes an existing cell, so many lists can share one tail safely, and any change other than prepending copies the cells in front of it.",
+  "choose_when": "You need many versions of a sequence at once (backtracking, undo, recursive algorithms, values shared between threads) and mostly add and remove at the front.",
+  "analogies": [
+    {
+      "title": "Family tree drawn by descendants",
+      "text": "Each child names one parent; siblings name the same parent, so the line of ancestors is written once and shared by every descendant.",
+      "breaks": "In a family tree the ancestors are fixed by history; in a cons list sharing is a choice that only works because cells are never changed."
+    },
+    {
+      "title": "Stacking glass onto a sealed display case",
+      "text": "Each new layer is glued on top of the sealed case below it. Two people can each glue a different top layer onto identical copies of the case they agree on, but nobody can reach inside to change a lower layer.",
+      "breaks": "Gluing makes a physical copy for each person; a cons list really shares the very same lower cells between both versions."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Cons<T> = { readonly head: T; readonly tail: List<T> };\ntype List<T> = Cons<T> | null; // null is the empty list\n\nfunction cons<T>(head: T, tail: List<T>): Cons<T> {\n  return Object.freeze({ head, tail });\n}\n\nfunction fromArray<T>(xs: readonly T[]): List<T> {\n  let list: List<T> = null;\n  for (let i = xs.length - 1; i >= 0; i--) list = cons(xs[i], list);\n  return list;\n}\n\nfunction toArray<T>(list: List<T>): T[] {\n  const out: T[] = [];\n  for (let n = list; n; n = n.tail) out.push(n.head);\n  return out;\n}\n\nfunction reverse<T>(list: List<T>): List<T> {\n  let out: List<T> = null;\n  for (let n = list; n; n = n.tail) out = cons(n.head, out);\n  return out;\n}\n\n// Copies every cell of the left list; the right one is shared.\nfunction append<T>(left: List<T>, right: List<T>): List<T> {\n  return left ? cons(left.head, append(left.tail, right)) : right;\n}\n\nconst shared = fromArray([2, 3]);\nconst a = cons(1, shared);\nconst b = cons(9, shared); // a and b share the cells of [2, 3]",
+      "check": "if (a.tail !== b.tail || a.tail !== shared) throw new Error('sharing');\nif (toArray(a).join() !== '1,2,3' || toArray(b).join() !== '9,2,3') {\n  throw new Error('toArray');\n}\nif (toArray(reverse(a)).join() !== '3,2,1') throw new Error('reverse');\nconst ab = append(a, b);\nif (toArray(ab).join() !== '1,2,3,9,2,3') throw new Error('append');\nif (ab!.tail!.tail!.tail !== b) throw new Error('right not shared');\nif (toArray(a).join() !== '1,2,3') throw new Error('a was mutated');\nlet threw = false;\ntry { (a as any).head = 5; } catch { threw = true; }\nif (!threw || a.head !== 1) throw new Error('cell not immutable');"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\nfrom typing import Generic, Iterable, Iterator, Optional, TypeVar\n\nT = TypeVar(\"T\")\n\n\n@dataclass(frozen=True)\nclass Cons(Generic[T]):\n    head: T\n    tail: \"Optional[Cons[T]]\" = None  # None is the empty list\n\n\ndef from_iter(xs: Iterable[T]) -> Optional[Cons[T]]:\n    out: Optional[Cons[T]] = None\n    for x in reversed(list(xs)):\n        out = Cons(x, out)\n    return out\n\n\ndef items(lst: Optional[Cons[T]]) -> Iterator[T]:\n    while lst is not None:\n        yield lst.head\n        lst = lst.tail\n\n\ndef length(lst: Optional[Cons[T]]) -> int:\n    return sum(1 for _ in items(lst))\n\n\nbase = from_iter([2, 3])\none = Cons(1, base)\nnine = Cons(9, base)  # both versions share the cells of [2, 3]",
+      "check": "import dataclasses\nassert one.tail is nine.tail is base\nassert list(items(one)) == [1, 2, 3] and list(items(nine)) == [9, 2, 3]\nassert length(one) == 3 and length(None) == 0\ntry:\n    one.head = 5  # type: ignore[misc]\nexcept dataclasses.FrozenInstanceError:\n    pass\nelse:\n    raise AssertionError(\"cons cell should be immutable\")"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Lisp and Scheme",
+      "where": "A list is a chain of cons cells; (cons x xs) builds one, car and cdr read head and tail, and '() is the empty list."
+    },
+    {
+      "system": "Haskell",
+      "where": "The built-in list type [a] has the constructors (:) and []; x : xs is O(1) and shares xs."
+    },
+    {
+      "system": "Scala",
+      "where": "scala.collection.immutable.List is a cons list with the cases :: (cons) and Nil."
+    },
+    {
+      "system": "Clojure",
+      "where": "clojure.lang.PersistentList is an immutable cons-style list; conj adds at the front in O(1)."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "pointer",
+      "role": "Each cell refers to its tail; many cells may refer to the same tail."
+    },
+    {
+      "id": "null",
+      "role": "The empty list, which ends every chain of cells."
+    },
+    {
+      "term": "immutability",
+      "role": "Cells are never written after creation, which is what makes sharing safe."
+    }
+  ],
+  "operations": [
+    {
+      "name": "cons (prepend)",
+      "time": "O(1)"
+    },
+    {
+      "name": "head and tail",
+      "time": "O(1)"
+    },
+    {
+      "name": "access the i-th element",
+      "time": "O(i)"
+    },
+    {
+      "name": "append",
+      "time": "O(m)",
+      "note": "Copies the m cells of the left list; the right list is shared."
+    },
+    {
+      "name": "reverse or map",
+      "time": "O(n)",
+      "note": "Builds n new cells."
+    }
+  ],
+  "space": "O(n) per list, but versions that share a tail store it once",
+  "advantages": [
+    "Old versions remain valid after every operation, giving free undo and safe backtracking.",
+    "Safe to share across threads without locks, since no cell is ever mutated.",
+    "Pattern matching on head and tail makes recursive definitions direct."
+  ],
+  "disadvantages": [
+    "Appending or changing the k-th element copies the first k cells.",
+    "O(n) length (unless cached) and O(i) indexing.",
+    "One allocation per element and pointer chasing make scans slower than over an array.",
+    "Naive recursion over a long list can overflow the call stack in languages without tail calls."
+  ],
+  "often_used_with": [
+    {
+      "id": "recursion",
+      "why": "Functions over cons lists recurse on the tail with the empty list as the base case."
+    },
+    {
+      "id": "backtracking",
+      "why": "Each branch extends a shared partial solution with one cons, and backtracking simply drops the new cell."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "singly-linked-list",
+      "difference": "Both are chains of next pointers, but a singly linked list is mutated in place, while a cons list never changes a cell and shares tails between versions."
+    },
+    {
+      "id": "stack",
+      "difference": "A cons list is a common representation of an immutable stack (push is cons, pop is tail); stack names only the LIFO contract."
+    }
+  ]
+}

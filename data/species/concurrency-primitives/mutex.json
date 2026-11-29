@@ -1,0 +1,118 @@
+{
+  "id": "mutex",
+  "name": "Mutex",
+  "aliases": [
+    "mutual exclusion lock",
+    "lock"
+  ],
+  "family": "concurrency-primitives",
+  "level": "pattern",
+  "tags": [
+    "synchronization",
+    "locking",
+    "concurrency"
+  ],
+  "definition": "A lock held by at most one thread or task at a time: acquire waits until the lock is free and takes it, release frees it and wakes one waiter. The code between acquire and release (the critical section) therefore never runs in two holders at once.",
+  "diagnosis": "Capacity one with ownership: exactly one holder, and the contract is that the holder releases. Some implementations enforce ownership (Java ReentrantLock, error-checking pthread mutexes), others only assume it (Python threading.Lock).",
+  "choose_when": "Several threads or async tasks read and write the same piece of state, and each read-modify-write must appear to happen all at once.",
+  "analogies": [
+    {
+      "title": "Single-occupancy bathroom key",
+      "text": "The key on the hook (the lock) lets one person (the holder) in; the next person waits in line (the wait queue) until the key comes back on release.",
+      "breaks": "Anyone can hang a found key back on the hook; a correct program lets only the holder release."
+    },
+    {
+      "title": "Talking stick",
+      "text": "In a meeting only the person holding the stick (the holder) may speak (touch shared state); others wait until it is handed on.",
+      "breaks": "A stick is handed to a chosen person; a mutex wakes waiters in an order the program does not pick."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class Mutex {\n  private tail: Promise<void> = Promise.resolve();\n\n  // Resolves with the release function once the caller holds the lock.\n  async acquire(): Promise<() => void> {\n    const previous = this.tail;\n    let release!: () => void;\n    this.tail = new Promise<void>((resolve) => (release = resolve));\n    await previous; // wait for every earlier holder, in FIFO order\n    return release;\n  }\n}\n\nlet balance = 0;\nconst mutex = new Mutex();\n\nasync function deposit(amount: number): Promise<void> {\n  const release = await mutex.acquire();\n  try {\n    const read = balance;\n    await Promise.resolve(); // another task would run here\n    balance = read + amount;\n  } finally {\n    release();\n  }\n}",
+      "check": "await Promise.all([1, 2, 3, 4, 5].map(deposit));\nif (balance !== 15) throw new Error(\"locked balance \" + balance);\nlet raw = 0;\nconst unsafe = async (n: number) => {\n  const read = raw; await Promise.resolve(); raw = read + n;\n};\nawait Promise.all([1, 2, 3, 4, 5].map(unsafe));\nif (raw === 15) throw new Error(\"demo should lose updates without lock\");",
+      "note": "Single-threaded JavaScript needs a lock only across an await; the release function is a capability only the holder has."
+    },
+    {
+      "language": "python",
+      "code": "import threading\n\ncounter = 0\nlock = threading.Lock()\n\n\ndef work(times: int) -> None:\n    global counter\n    for _ in range(times):\n        with lock:  # acquire; released on exit even if it raises\n            counter += 1\n\n\nthreads = [threading.Thread(target=work, args=(10_000,)) for _ in range(4)]\nfor t in threads:\n    t.start()\nfor t in threads:\n    t.join()\n# counter == 40_000; without the lock, += can lose updates.",
+      "check": "assert counter == 40_000, counter\nassert not lock.locked()\nassert lock.acquire(blocking=False)\nassert not lock.acquire(blocking=False), \"second acquire must fail\"\nlock.release()"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "POSIX threads",
+      "where": "pthread_mutex_lock and pthread_mutex_unlock; glibc implements them on Linux futexes, so an uncontended lock never enters the kernel."
+    },
+    {
+      "system": "Linux kernel",
+      "where": "struct mutex in kernel/locking/mutex.c, a sleeping lock with an owner field and optimistic spinning while the owner is running."
+    },
+    {
+      "system": "Rust",
+      "where": "std::sync::Mutex<T> owns the data it guards; lock() returns a MutexGuard that is the only path to the data and releases on drop."
+    },
+    {
+      "system": "Go",
+      "where": "sync.Mutex with Lock and Unlock; the zero value is an unlocked mutex."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "atomic compare-and-swap",
+      "role": "Takes the lock in one indivisible step when it is free, with no system call."
+    },
+    {
+      "term": "wait queue",
+      "role": "Threads that found the lock taken sleep here (a futex on Linux) until release wakes one."
+    },
+    {
+      "id": "boolean",
+      "role": "The locked or unlocked state, often packed with a waiters flag into one word."
+    }
+  ],
+  "operations": [
+    {
+      "name": "acquire (uncontended)",
+      "time": "O(1)",
+      "note": "One atomic instruction; contended acquire blocks for as long as the holder keeps it."
+    },
+    {
+      "name": "release",
+      "time": "O(1)",
+      "note": "Plus one wake-up system call if a thread is waiting."
+    }
+  ],
+  "space": "One machine word for the lock state, plus the waiters",
+  "advantages": [
+    "Makes any multi-step update atomic with respect to other holders, whatever the update is.",
+    "Uncontended locking costs a few nanoseconds (one atomic operation) on futex-based implementations.",
+    "Familiar, available in every threading library, and composes with condition variables for waiting on a predicate."
+  ],
+  "disadvantages": [
+    "Two locks taken in opposite orders by two threads deadlock; nothing in the lock prevents it.",
+    "A holder that is descheduled or blocks on I/O stalls every waiter (and can cause priority inversion).",
+    "Nothing ties the lock to the data: code that forgets to acquire it races silently, unless the type owns the data as in Rust."
+  ],
+  "often_used_with": [
+    {
+      "id": "producer-consumer",
+      "why": "A bounded buffer is a mutex plus two condition variables, not full and not empty."
+    },
+    {
+      "id": "singleton",
+      "why": "Lazy creation of a shared instance is guarded by a mutex (or double-checked locking) so it happens once."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "actor-model",
+      "difference": "A mutex lets many threads touch shared state one at a time; an actor shares no state at all, and others can only send it messages."
+    },
+    {
+      "id": "event-loop",
+      "difference": "An event loop removes races between callbacks by running one at a time, but state held across an await still needs a mutex."
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "id": "disjoint-set",
+  "name": "Disjoint-set forest",
+  "aliases": [
+    "union-find",
+    "disjoint-set union",
+    "merge-find set"
+  ],
+  "family": "graph-kinds",
+  "level": "concrete",
+  "definition": "A structure that maintains a partition of n elements into disjoint sets under two operations: find(x) returns the representative of the set holding x, and union(x, y) merges the two sets. The standard layout is a forest stored as a parent array, one tree per set rooted at its representative, with union by rank (or size) and path compression.",
+  "diagnosis": "Sets only ever merge, never split, and the only question asked is which set an element is in. With both union by rank and path compression, any m operations on n elements cost O(m alpha(n)), alpha being the inverse Ackermann function (at most 4 for any n that fits in memory).",
+  "choose_when": "Elements join groups incrementally and you repeatedly ask whether two elements are already in the same group: Kruskal's spanning tree, connected components of a graph receiving edges, type-variable unification, image region labelling.",
+  "analogies": [
+    {
+      "title": "Companies merging",
+      "text": "Every employee knows their manager and every chain ends at a CEO, the representative. When two companies merge, one CEO starts reporting to the other. 'Do we work for the same company?' climbs both chains to the CEOs; afterwards each employee on the way is told the CEO's name directly (path compression).",
+      "breaks": "Companies can also split or lay people off; union-find has no split and no delete."
+    },
+    {
+      "title": "Puddles in the rain",
+      "text": "Each puddle is a set of wet tiles; when two puddles touch they become one puddle, and asking whether two tiles are in the same puddle never requires listing the puddle's tiles.",
+      "breaks": "Puddles also dry up and separate; the structure only merges."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class DisjointSet {\n  private parent: Int32Array;\n  private rank: Uint8Array;\n  count: number; // number of disjoint sets\n\n  constructor(n: number) {\n    this.parent = Int32Array.from({ length: n }, (_, i) => i);\n    this.rank = new Uint8Array(n);\n    this.count = n;\n  }\n\n  find(x: number): number {\n    let root = x;\n    while (this.parent[root] !== root) root = this.parent[root];\n    while (this.parent[x] !== root) { // path compression\n      const next = this.parent[x];\n      this.parent[x] = root;\n      x = next;\n    }\n    return root;\n  }\n\n  // Returns false when x and y were already in the same set.\n  union(x: number, y: number): boolean {\n    let a = this.find(x);\n    let b = this.find(y);\n    if (a === b) return false;\n    if (this.rank[a] < this.rank[b]) [a, b] = [b, a];\n    this.parent[b] = a; // the shallower tree goes under the deeper\n    if (this.rank[a] === this.rank[b]) this.rank[a]++;\n    this.count--;\n    return true;\n  }\n\n  connected(x: number, y: number): boolean {\n    return this.find(x) === this.find(y);\n  }\n}",
+      "check": "const ds = new DisjointSet(10);\nif (!ds.union(0, 1) || !ds.union(2, 3) || !ds.union(1, 3)) throw new Error('union');\nif (ds.union(0, 2)) throw new Error('repeat union should return false');\nif (!ds.connected(0, 3) || ds.connected(0, 4)) throw new Error('connected');\nif (ds.count !== 7) throw new Error('count ' + ds.count);\nconst big = new DisjointSet(100000);\nfor (let i = 1; i < 100000; i++) big.union(i - 1, i);\nif (big.count !== 1 || !big.connected(0, 99999)) throw new Error('chain');"
+    },
+    {
+      "language": "python",
+      "code": "class DisjointSet:\n    def __init__(self, n: int) -> None:\n        self.parent = list(range(n))\n        self.size = [1] * n\n\n    def find(self, x: int) -> int:\n        while self.parent[x] != x:\n            # Path halving: point x at its grandparent, then move up.\n            self.parent[x] = self.parent[self.parent[x]]\n            x = self.parent[x]\n        return x\n\n    def union(self, x: int, y: int) -> bool:\n        a, b = self.find(x), self.find(y)\n        if a == b:\n            return False\n        if self.size[a] < self.size[b]:  # union by size\n            a, b = b, a\n        self.parent[b] = a\n        self.size[a] += self.size[b]\n        return True\n\n    def set_size(self, x: int) -> int:\n        return self.size[self.find(x)]",
+      "check": "ds = DisjointSet(8)\nfor a, b in [(0, 1), (1, 2), (5, 6)]:\n    assert ds.union(a, b)\nassert not ds.union(0, 2)\nassert ds.find(0) == ds.find(2) != ds.find(5)\nassert ds.set_size(1) == 3 and ds.set_size(6) == 2 and ds.set_size(7) == 1",
+      "note": "Path halving and union by size give the same O(alpha(n)) amortized bound as full path compression with union by rank."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Boost",
+      "where": "boost/pending/disjoint_sets.hpp provides disjoint_sets with rank and parent property maps; the BGL's incremental_components and Kruskal implementation use it."
+    },
+    {
+      "system": "NetworkX",
+      "where": "networkx.utils.UnionFind supports union(*objects) to merge sets and uf[x] to find the representative of x."
+    },
+    {
+      "system": "SciPy",
+      "where": "scipy.cluster.hierarchy.DisjointSet (since 1.6) offers add, merge, connected and subset."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The parent array (one entry per element) and the rank or size array."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "Elements are indices 0..n-1; each parent entry is the index of another element, roots point to themselves."
+    }
+  ],
+  "operations": [
+    {
+      "name": "make set (initialise n singletons)",
+      "time": "O(n)"
+    },
+    {
+      "name": "find",
+      "time": "O(alpha(n))",
+      "note": "Amortized, with path compression and union by rank or size; O(log n) worst case per call."
+    },
+    {
+      "name": "union",
+      "time": "O(alpha(n))",
+      "note": "Amortized; two finds plus one pointer write."
+    },
+    {
+      "name": "list the members of one set",
+      "time": "O(n)",
+      "note": "Needs a scan unless each set also keeps a member list."
+    }
+  ],
+  "space": "O(n): one parent and one rank per element",
+  "advantages": [
+    "Near-constant amortized time per operation: m operations cost O(m alpha(n)).",
+    "Two flat integer arrays, with no per-set objects or pointers.",
+    "Handles connectivity of a graph that only gains edges online, where rerunning BFS would cost O(V + E) per query."
+  ],
+  "disadvantages": [
+    "No split or delete: removing an edge or element requires rebuilding.",
+    "Listing a set's members or iterating sets is O(n) without extra bookkeeping.",
+    "Elements must first be mapped to dense indices; arbitrary keys need a map in front."
+  ],
+  "often_used_with": [
+    {
+      "id": "kruskal",
+      "why": "Kruskal adds an edge only when union reports that its endpoints were in different trees."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "set",
+      "difference": "A set holds one collection and answers membership; a disjoint-set forest holds a partition into many sets and answers which one an element belongs to."
+    },
+    {
+      "id": "breadth-first-search",
+      "difference": "BFS answers 'are u and v connected' for a fixed graph in O(V + E) per search; union-find answers it after each new edge in O(alpha(n)), but cannot handle removed edges."
+    }
+  ]
+}

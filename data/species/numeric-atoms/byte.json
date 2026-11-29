@@ -1,0 +1,134 @@
+{
+  "id": "byte",
+  "name": "Byte",
+  "aliases": [
+    "octet",
+    "uint8",
+    "u8"
+  ],
+  "family": "numeric-atoms",
+  "level": "primitive",
+  "definition": "The smallest addressable unit of memory: a group of 8 bits (an octet) on every current machine, holding 256 distinct patterns. Every memory address names one byte, and a wider value occupies several consecutive bytes whose order is the endianness.",
+  "diagnosis": "It is the unit of addressing: pointers point to bytes and sizes are counted in bytes. Its 8 bits have no fixed reading; the same pattern is 165 unsigned, -91 signed, or part of a UTF-8 character.",
+  "choose_when": "You handle raw binary data whose interpretation is not settled yet: file contents, network packets, hash digests, serialized buffers.",
+  "analogies": [
+    {
+      "title": "A row of numbered mailboxes",
+      "text": "The street number is the address and each box holds exactly one slip with 8 punch positions. A parcel too big for one box takes several consecutive boxes, and whether you start reading from the lowest or the highest number is the endianness.",
+      "breaks": "A mailbox can be empty; a byte always holds some pattern, and memory never knows which bytes belong to one value."
+    },
+    {
+      "title": "A two-wheel hexadecimal counter",
+      "text": "Each wheel has 16 positions, one per hex digit: the left wheel is the high nibble, the right wheel the low nibble. Turning past FF rolls over to 00, exactly as a byte wraps modulo 256.",
+      "breaks": "A counter reading means a count; the same byte may equally be a character, a signed number or part of a float."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Uint8Array holds bytes: each element is 8 bits, 0 to 255.\nconst buf = new Uint8Array(4);\nbuf[0] = 300; // stored modulo 256: 44\n\nfunction hex(bytes: Uint8Array): string {\n  return Array.from(bytes, (b) => b.toString(16).padStart(2, \"0\"))\n    .join(\" \");\n}\n\n// A 32-bit value spans 4 consecutive bytes; their order is endianness.\nfunction bytesOf(value: number, littleEndian: boolean): Uint8Array {\n  const out = new Uint8Array(4);\n  new DataView(out.buffer).setUint32(0, value, littleEndian);\n  return out;\n}\n\nconst little = hex(bytesOf(0x12345678, true)); // \"78 56 34 12\"\nconst big = hex(bytesOf(0x12345678, false)); // \"12 34 56 78\"\n\n// The same byte read two ways.\nconst raw = new Uint8Array([0xa5]);\nconst asSigned = new Int8Array(raw.buffer)[0]; // -91\nconst nibbles = [raw[0] >> 4, raw[0] & 0x0f]; // [10, 5]",
+      "check": "if (buf[0] !== 44) throw new Error('wrap ' + buf[0]);\nif (little !== '78 56 34 12') throw new Error(little);\nif (big !== '12 34 56 78') throw new Error(big);\nif (raw[0] !== 165 || asSigned !== -91) throw new Error('reinterpret');\nif (nibbles.join(',') !== '10,5') throw new Error('nibbles');\nif (raw[0].toString(2) !== '10100101') throw new Error('bits');"
+    },
+    {
+      "language": "python",
+      "code": "data = bytes([0x48, 0x69, 0xA5])\ntext = data[:2].decode(\"ascii\")  # \"Hi\"\nfirst = data[0]                  # indexing bytes gives an int 0..255\n\nbuf = bytearray(2)\nbuf[0] = 255\n# buf[0] = 256 raises ValueError: a byte holds 0..255\n\nlittle = (0x12345678).to_bytes(4, \"little\").hex(\" \")  # \"78 56 34 12\"\nbig = (0x12345678).to_bytes(4, \"big\").hex(\" \")        # \"12 34 56 78\"\nas_signed = int.from_bytes(b\"\\xa5\", \"big\", signed=True)  # -91\nhigh, low = 0xA5 >> 4, 0xA5 & 0x0F                    # 10, 5",
+      "check": "assert text == \"Hi\" and first == 72\ntry:\n    buf[1] = 256\n    raise AssertionError(\"256 should not fit in a byte\")\nexcept ValueError:\n    pass\nassert buf[0] == 255\nassert little == \"78 56 34 12\" and big == \"12 34 56 78\"\nassert as_signed == -91 and (high, low) == (10, 5)\nassert f\"{0xA5:08b}\" == \"10100101\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C",
+      "where": "char is one byte by definition: sizeof(char) == 1, and CHAR_BIT gives its width, which POSIX requires to be 8."
+    },
+    {
+      "system": "Go and Rust",
+      "where": "Go's byte is an alias for uint8; Rust uses u8, and &[u8] is the type of raw binary data."
+    },
+    {
+      "system": "Java",
+      "where": "byte is a signed 8-bit primitive (-128 to 127), so reading a byte from a stream as 0..255 needs b & 0xFF."
+    },
+    {
+      "system": "IETF RFCs",
+      "where": "Protocol specifications say octet rather than byte to state the 8-bit width without ambiguity."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "bit",
+      "role": "Eight of them, numbered 7 (most significant) down to 0."
+    }
+  ],
+  "operations": [
+    {
+      "name": "read or write the byte at an address",
+      "time": "O(1)"
+    },
+    {
+      "name": "reinterpret as signed, unsigned or a character",
+      "time": "O(1)",
+      "note": "No bits change; only the reading does."
+    },
+    {
+      "name": "hex-encode n bytes",
+      "time": "O(n)",
+      "space": "O(n)"
+    }
+  ],
+  "space": "1 byte",
+  "bit_layout": {
+    "width_bits": 8,
+    "width_note": "8 bits on every current architecture. C only guarantees CHAR_BIT >= 8, and some historical machines used 6, 7 or 9-bit bytes, hence the word octet.",
+    "fields": [
+      {
+        "name": "high nibble",
+        "bits": 4,
+        "meaning": "Bits 7 to 4; the first hexadecimal digit."
+      },
+      {
+        "name": "low nibble",
+        "bits": 4,
+        "meaning": "Bits 3 to 0; the second hexadecimal digit."
+      }
+    ],
+    "example": {
+      "value": "0xA5 (165 unsigned, -91 signed)",
+      "bits": "1010 0101",
+      "note": "A is 1010 and 5 is 0101: each hex digit is exactly one nibble."
+    }
+  },
+  "advantages": [
+    "Every address names one, so any data can be copied, hashed, sent or stored as a byte sequence without knowing its type.",
+    "Two hex digits write one byte exactly, which makes dumps and protocol specs readable.",
+    "8 bits are enough for one ASCII character or one UTF-8 code unit."
+  ],
+  "disadvantages": [
+    "Carries no type: whether 0xFF is 255, -1 or part of a character is decided by the reader, and a wrong guess is silent.",
+    "Multi-byte values depend on endianness, so the bytes of 0x12345678 are 78 56 34 12 on x86 and 12 34 56 78 in network order.",
+    "Signedness differs by language: C char may be signed or unsigned, Java byte is signed, Go and Rust bytes are unsigned."
+  ],
+  "often_used_with": [
+    {
+      "id": "array",
+      "why": "Raw data is held as a contiguous byte array (Uint8Array, bytes, []byte)."
+    },
+    {
+      "id": "pointer",
+      "why": "A pointer is the address of a byte; pointer arithmetic on char * moves one byte at a time."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "unsigned-integer",
+      "difference": "uint8 is one interpretation of a byte, as the number 0 to 255; a byte is the storage unit itself, whose bits may equally be read as signed or as text."
+    },
+    {
+      "id": "code-unit",
+      "difference": "A UTF-8 code unit is a byte whose top bits say whether it starts or continues a character; byte says nothing about meaning."
+    },
+    {
+      "id": "bit",
+      "difference": "A bit is one digit and has no address; a byte is 8 bits and is the smallest thing memory can address."
+    }
+  ]
+}

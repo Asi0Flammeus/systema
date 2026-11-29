@@ -1,0 +1,105 @@
+{
+  "id": "levenshtein-distance",
+  "name": "Levenshtein distance",
+  "aliases": [
+    "edit distance",
+    "Wagner-Fischer algorithm"
+  ],
+  "family": "string-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "string"
+  ],
+  "definition": "The minimum number of single-character insertions, deletions and substitutions that turn one string into another, and the dynamic-programming algorithm (Wagner-Fischer) that computes it by filling a table where cell (i, j) holds the distance between the first i characters of one string and the first j of the other.",
+  "diagnosis": "Exactly three unit-cost edits: insert, delete, substitute. Adding transposition of adjacent characters gives Damerau-Levenshtein; allowing only substitutions gives Hamming distance; allowing only insert and delete gives the LCS distance.",
+  "choose_when": "You need to rank how close typed or recognised strings are to known ones, as in spelling suggestions, fuzzy lookup or 'did you mean' for commands.",
+  "analogies": [
+    {
+      "title": "Correcting a telegram",
+      "text": "An operator turns a received word into the intended one by striking a letter, inserting a letter, or overwriting one, and is charged one coin per change. The distance is the cheapest bill.",
+      "breaks": "A human spots the right edits by intuition; the algorithm tries every alignment through the table."
+    },
+    {
+      "title": "Walking a city grid to a corner",
+      "text": "The table is a grid of streets: going right inserts, going down deletes, going diagonally matches for free or substitutes for a fare. The distance is the cheapest route from the top-left to the bottom-right corner.",
+      "breaks": "Real routes have one cost per block; here the diagonal is free only when the two characters are equal."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Two rows of the table: O(min(m, n)) memory.\nfunction levenshtein(a: string, b: string): number {\n  if (a.length < b.length) [a, b] = [b, a];\n  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);\n  for (let i = 1; i <= a.length; i++) {\n    const cur = [i];\n    for (let j = 1; j <= b.length; j++) {\n      const sub = prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1);\n      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, sub);\n    }\n    prev = cur;\n  }\n  return prev[b.length];\n}\n\nfunction suggest(word: string, known: string[]): string {\n  let best = known[0];\n  for (const k of known) {\n    if (levenshtein(word, k) < levenshtein(word, best)) best = k;\n  }\n  return best;\n}\n\nconst d = levenshtein('kitten', 'sitting'); // 3\nconst s = suggest('comit', ['commit', 'clone', 'checkout']);",
+      "check": "if (d !== 3) throw new Error('kitten ' + d);\nif (s !== 'commit') throw new Error('suggest ' + s);\nif (levenshtein('', 'abc') !== 3 || levenshtein('abc', '') !== 3) throw new Error('empty');\nif (levenshtein('flaw', 'lawn') !== 2) throw new Error('flaw');\nif (levenshtein('ab', 'ba') !== 2) throw new Error('no transposition');"
+    },
+    {
+      "language": "python",
+      "code": "def levenshtein(a: str, b: str) -> int:\n    if len(a) < len(b):\n        a, b = b, a\n    prev = list(range(len(b) + 1))\n    for i, ca in enumerate(a, 1):\n        cur = [i]\n        for j, cb in enumerate(b, 1):\n            cur.append(min(\n                prev[j] + 1,              # delete ca\n                cur[j - 1] + 1,           # insert cb\n                prev[j - 1] + (ca != cb), # substitute or match\n            ))\n        prev = cur\n    return prev[-1]\n\n\nd = levenshtein(\"kitten\", \"sitting\")  # 3",
+      "check": "assert d == 3\nassert levenshtein(\"\", \"abc\") == 3 and levenshtein(\"abc\", \"\") == 3\nassert levenshtein(\"flaw\", \"lawn\") == 2\nassert levenshtein(\"ab\", \"ba\") == 2\nassert levenshtein(\"same\", \"same\") == 0",
+      "note": "The standard library has no edit distance; difflib.SequenceMatcher computes a different similarity ratio."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Git",
+      "where": "levenshtein.c computes a weighted Damerau-Levenshtein distance that help.c uses to suggest commands for a mistyped one ('did you mean')."
+    },
+    {
+      "system": "PostgreSQL",
+      "where": "The fuzzystrmatch extension provides levenshtein(text, text) and a variant with custom insert, delete and substitute costs."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "dynamic-programming",
+      "role": "Each cell is the minimum of three neighbours plus a cost, filled row by row."
+    },
+    {
+      "id": "matrix",
+      "role": "The (m + 1) x (n + 1) table; two rows suffice when only the distance is needed."
+    },
+    {
+      "id": "string",
+      "role": "The two sequences of characters being aligned."
+    }
+  ],
+  "operations": [
+    {
+      "name": "distance of strings of length m and n",
+      "time": "O(mn)",
+      "space": "O(min(m, n))",
+      "note": "Two-row form; the full table (O(mn) space) is needed to recover the edit script."
+    },
+    {
+      "name": "decide distance <= k",
+      "time": "O(k min(m, n))",
+      "note": "Only a diagonal band of width 2k + 1 can hold such values (Ukkonen's cut-off)."
+    }
+  ],
+  "space": "O(min(m, n)) for the distance, O(mn) to recover the edits",
+  "advantages": [
+    "A true metric (non-negative, symmetric, triangle inequality), so it can drive BK-trees and other metric indexes.",
+    "Simple recurrence; the table also yields the edit script by tracing back.",
+    "Costs can be weighted per operation or per character pair without changing the algorithm."
+  ],
+  "disadvantages": [
+    "O(mn) time: comparing two 10,000-character strings fills 10^8 cells.",
+    "A swap of two adjacent characters costs 2, although it is a single typo (Damerau-Levenshtein fixes this).",
+    "Counts characters, not meaning: 'cat' and 'cot' are as close as 'cat' and 'bat'."
+  ],
+  "often_used_with": [
+    {
+      "id": "trie",
+      "why": "Walking a trie while computing one table row per node finds all dictionary words within distance k without scoring every word."
+    },
+    {
+      "id": "dynamic-programming",
+      "why": "It is the textbook case of a two-dimensional dynamic program over prefixes."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "knuth-morris-pratt",
+      "difference": "KMP finds exact occurrences of a pattern; Levenshtein distance measures how many edits separate two whole strings."
+    }
+  ]
+}

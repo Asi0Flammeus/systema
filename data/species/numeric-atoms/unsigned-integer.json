@@ -1,0 +1,136 @@
+{
+  "id": "unsigned-integer",
+  "name": "Unsigned integer",
+  "aliases": [
+    "uint",
+    "unsigned",
+    "natural number type",
+    "uint8_t to uint64_t",
+    "u8 to u64"
+  ],
+  "family": "numeric-atoms",
+  "level": "primitive",
+  "definition": "A fixed-width integer whose n bits are all value bits, read as a base-2 number in which bit i weighs 2^i; it represents exactly the whole numbers 0 to 2^n - 1. Arithmetic that leaves this range wraps modulo 2^n in C and in hardware.",
+  "diagnosis": "No bit carries a sign: all n bits are magnitude, so the range starts at 0 and reaches 2^n - 1, and 0 - 1 is the largest value rather than -1.",
+  "choose_when": "The quantity can never be negative and you need the full 2^n range or arithmetic modulo 2^n: sizes, indices, bit masks, hashes, checksums, wrapping counters.",
+  "analogies": [
+    {
+      "title": "A car odometer",
+      "text": "Each wheel is one digit, the rightmost the least significant. There is no minus sign, and after the highest reading every wheel rolls back to zero, which is wrapping modulo 10^n.",
+      "breaks": "The odometer counts in base 10; the binary register has two positions per wheel and wraps at 2^n."
+    },
+    {
+      "title": "A set of balance weights",
+      "text": "You own one weight each of 128, 64, 32, 16, 8, 4, 2 and 1 grams. Any load from 0 to 255 g is matched by exactly one choice of weights on the pan, and that choice is the bit pattern.",
+      "breaks": "You can buy a 256 g weight; an 8-bit register cannot grow, so 255 + 1 drops back to 0."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Each bit i weighs 2^i; the value is the sum of the weights.\nfunction fromBits(bits: string): number {\n  let value = 0;\n  for (const b of bits) value = value * 2 + (b === \"1\" ? 1 : 0);\n  return value;\n}\n\nfunction toBits(value: number, width: number): string {\n  return value.toString(2).padStart(width, \"0\");\n}\n\n// Typed arrays fix the width and wrap modulo 2^n.\nconst u8 = new Uint8Array(1);\nu8[0] = 255;\nu8[0] += 1; // 0: wrapped modulo 256\nconst rolled = u8[0];\nu8[0] -= 1; // 255: below zero wraps to the top\nconst below = u8[0];\n\nconst u32 = (0xffffffff + 1) >>> 0; // 0: >>> 0 reads as uint32\nconst u64 = BigInt.asUintN(64, -1n); // 18446744073709551615n\n\n// With a power-of-two capacity, a mask replaces modulo.\nconst sameSlot = (1037 & (1024 - 1)) === 1037 % 1024; // true",
+      "check": "if (fromBits('11001000') !== 200) throw new Error('200');\nif (toBits(200, 8) !== '11001000') throw new Error('toBits');\nif (rolled !== 0 || below !== 255) throw new Error('uint8 wrap');\nif (u32 !== 0) throw new Error('uint32 wrap');\nif (u64 !== 2n ** 64n - 1n) throw new Error('uint64 max');\nif (!sameSlot) throw new Error('mask');\nif (fromBits('11111111') !== 255) throw new Error('max u8');"
+    },
+    {
+      "language": "python",
+      "code": "# Python ints never overflow; a mask emulates an n-bit register.\ndef wrap(value: int, bits: int) -> int:\n    return value & ((1 << bits) - 1)\n\n\ndef to_bits(value: int, bits: int) -> str:\n    return format(wrap(value, bits), f\"0{bits}b\")\n\n\nmax_u8 = (1 << 8) - 1             # 255\nrolled = wrap(max_u8 + 1, 8)      # 0\nbelow = wrap(0 - 1, 8)            # 255\nu32_max = wrap(-1, 32)            # 4294967295\ntwo_hundred = int(\"11001000\", 2)  # 200 = 128 + 64 + 8\nraw = (200).to_bytes(1, \"big\")    # b\"\\xc8\"",
+      "check": "assert (max_u8, rolled, below) == (255, 0, 255)\nassert u32_max == 4294967295 == 2**32 - 1\nassert two_hundred == 200 and to_bits(200, 8) == \"11001000\"\nassert raw == b\"\\xc8\" and int.from_bytes(raw, \"big\") == 200\nassert all(wrap(a * b, 16) == (a * b) % 65536 for a in range(0, 70000, 997) for b in range(3, 90, 7))\ntry:\n    (256).to_bytes(1, \"big\")\n    raise AssertionError(\"256 should not fit in 8 bits\")\nexcept OverflowError:\n    pass"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C",
+      "where": "<stdint.h> defines uint8_t to uint64_t; size_t, the type of sizeof and of array sizes, is unsigned, and unsigned overflow is defined to wrap."
+    },
+    {
+      "system": "Rust",
+      "where": "u8, u16, u32, u64, u128 and usize; overflow panics in debug builds and wraps in release builds unless wrapping_add or checked_add says otherwise."
+    },
+    {
+      "system": "Java",
+      "where": "Has no unsigned int or long type; Integer.toUnsignedString and Integer.divideUnsigned (Java 8) treat an int's bits as unsigned. char is the one unsigned 16-bit primitive."
+    },
+    {
+      "system": "WebAssembly",
+      "where": "i32 and i64 carry no sign; the instruction decides, as in i32.div_u against i32.div_s and i32.lt_u against i32.lt_s."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "bit",
+      "role": "n of them (8, 16, 32 or 64), bit i weighing 2^i."
+    },
+    {
+      "id": "byte",
+      "role": "Stored as n / 8 consecutive bytes in the machine's byte order."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add, subtract, multiply",
+      "time": "O(1)",
+      "note": "One instruction; the result is reduced modulo 2^n."
+    },
+    {
+      "name": "divide, remainder",
+      "time": "O(1)",
+      "note": "One instruction, but tens of cycles; division by a power of two is a shift."
+    },
+    {
+      "name": "compare",
+      "time": "O(1)",
+      "note": "Uses the unsigned comparison: 0xFF is greater than 0x01."
+    }
+  ],
+  "space": "n / 8 bytes: 1, 2, 4 or 8",
+  "bit_layout": {
+    "width_bits": 8,
+    "width_note": "Same scheme at 8, 16, 32 and 64 bits (uint8_t to uint64_t, u8 to u64): 0..255, 0..65535, 0..4294967295, 0..2^64 - 1. Drawn here at 8 bits.",
+    "fields": [
+      {
+        "name": "value",
+        "bits": 8,
+        "meaning": "Base-2 digits, most significant first: bit 7 weighs 128, bit 0 weighs 1. Every pattern is a valid value."
+      }
+    ],
+    "example": {
+      "value": "200",
+      "bits": "11001000",
+      "note": "128 + 64 + 8 = 200."
+    }
+  },
+  "advantages": [
+    "Twice the positive range of the signed type of the same width (0 to 255 against 0 to 127 at 8 bits).",
+    "Wrapping is well defined in C, which makes it the type for hashes, checksums and modular counters.",
+    "x % 2^k equals x & (2^k - 1) and x / 2^k equals x >> k, exactly, with no sign correction."
+  ],
+  "disadvantages": [
+    "0 - 1 is not -1 but 2^n - 1, so a loop like for (size_t i = n - 1; i >= 0; i--) never ends.",
+    "In C, comparing it with a signed value converts the signed one: -1 < 1u is false.",
+    "Overflow is silent in C and in release Rust: a size computation a * b can wrap to a small number and under-allocate."
+  ],
+  "often_used_with": [
+    {
+      "id": "array",
+      "why": "Array indices and lengths are unsigned (size_t, usize), since an index below zero has no meaning."
+    },
+    {
+      "id": "ring-buffer",
+      "why": "With a power-of-two capacity, head & (capacity - 1) wraps the index without a branch or a division."
+    },
+    {
+      "id": "open-addressing-hash-table",
+      "why": "Hash values are unsigned words, reduced to a slot by mask or modulo."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "signed-integer",
+      "difference": "Same bits, different weight on the top bit: 11111111 is 255 as unsigned and -1 in two's complement. The adder is the same; comparison, division and right shift differ."
+    },
+    {
+      "id": "byte",
+      "difference": "A byte is the 8-bit storage unit with no reading attached; uint8 is the decision to read those bits as 0 to 255."
+    }
+  ]
+}

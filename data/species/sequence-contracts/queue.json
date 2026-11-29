@@ -1,0 +1,126 @@
+{
+  "id": "queue",
+  "name": "Queue",
+  "aliases": [
+    "FIFO",
+    "first-in first-out queue"
+  ],
+  "family": "sequence-contracts",
+  "level": "abstract",
+  "definition": "An abstract collection with enqueue, which adds an element at the back, and dequeue, which removes and returns the element that has waited longest. Elements leave in exactly the order they arrived, and the contract fixes no representation.",
+  "diagnosis": "First in, first out: the only removable element is the oldest one. Removal by priority makes it a priority queue; removal of the newest makes it a stack.",
+  "choose_when": "Work must be served in arrival order: breadth-first traversal, request buffering between a producer and a consumer, or fair scheduling.",
+  "analogies": [
+    {
+      "title": "Checkout line",
+      "text": "Customers join at the back (enqueue) and the cashier serves the one at the front (dequeue); nobody is served before someone who arrived earlier.",
+      "breaks": "In a real line people leave early or let someone cut in; a queue's contract allows neither."
+    },
+    {
+      "title": "Pipe carrying marbles",
+      "text": "Marbles pushed into one end roll out of the other end in the same order they went in.",
+      "breaks": "A pipe has a fixed length; an unbounded queue grows as needed, while a ring buffer behaves like the fixed pipe."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "interface Queue<T> {\n  enqueue(value: T): void;\n  dequeue(): T | undefined; // removes the earliest enqueued\n  readonly size: number;\n}\n\ntype QNode<T> = { value: T; next: QNode<T> | null };\n\n// Over a singly linked list with a tail pointer: O(1) worst case.\nclass LinkedQueue<T> implements Queue<T> {\n  private head: QNode<T> | null = null;\n  private tail: QNode<T> | null = null;\n  size = 0;\n\n  enqueue(value: T): void {\n    const node: QNode<T> = { value, next: null };\n    if (this.tail) this.tail.next = node;\n    else this.head = node;\n    this.tail = node;\n    this.size++;\n  }\n\n  dequeue(): T | undefined {\n    const node = this.head;\n    if (!node) return undefined;\n    this.head = node.next;\n    if (!this.head) this.tail = null;\n    this.size--;\n    return node.value;\n  }\n}\n\n// Array.prototype.shift would be O(n): it moves every element left.",
+      "check": "const q = new LinkedQueue<string>();\nq.enqueue('a');\nq.enqueue('b');\nif (q.dequeue() !== 'a') throw new Error('fifo');\nq.enqueue('c');\nconst out = [q.dequeue(), q.dequeue(), q.dequeue()];\nif (out.join() !== 'b,c,') throw new Error('order ' + out);\nq.enqueue('d');\nif (q.dequeue() !== 'd' || q.size !== 0) throw new Error('reuse after empty');"
+    },
+    {
+      "language": "python",
+      "code": "from collections import deque\n\n\n# deque gives O(1) append and popleft; list.pop(0) is O(n).\ndef bfs_distances(graph: dict[str, list[str]],\n                  start: str) -> dict[str, int]:\n    dist = {start: 0}\n    frontier: deque[str] = deque([start])\n    while frontier:\n        node = frontier.popleft()  # first in, first out\n        for nxt in graph[node]:\n            if nxt not in dist:\n                dist[nxt] = dist[node] + 1\n                frontier.append(nxt)\n    return dist\n\n\nclass TwoStackQueue:\n    \"\"\"FIFO from two LIFO lists: amortized O(1) per operation.\"\"\"\n\n    def __init__(self) -> None:\n        self.inbox: list[object] = []\n        self.outbox: list[object] = []\n\n    def enqueue(self, value: object) -> None:\n        self.inbox.append(value)\n\n    def dequeue(self) -> object:\n        if not self.outbox:  # reverse the inbox only when empty\n            while self.inbox:\n                self.outbox.append(self.inbox.pop())\n        return self.outbox.pop()  # IndexError when empty",
+      "check": "g = {\"a\": [\"b\", \"c\"], \"b\": [\"d\"], \"c\": [\"d\"], \"d\": []}\nassert bfs_distances(g, \"a\") == {\"a\": 0, \"b\": 1, \"c\": 1, \"d\": 2}\nq = TwoStackQueue()\nfor v in (1, 2, 3):\n    q.enqueue(v)\nassert q.dequeue() == 1\nq.enqueue(4)\nassert [q.dequeue(), q.dequeue(), q.dequeue()] == [2, 3, 4]\ntry:\n    q.dequeue()\nexcept IndexError:\n    pass\nelse:\n    raise AssertionError(\"empty dequeue\")"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "queue.Queue (Lib/queue.py) stores its items in a collections.deque and adds a lock and condition variables for threads."
+    },
+    {
+      "system": "Go",
+      "where": "A buffered channel is a FIFO queue: the runtime's hchan keeps elements in a circular buffer, and senders block when it is full."
+    },
+    {
+      "system": "Java",
+      "where": "The java.util.Queue interface; ArrayDeque, LinkedList and the lock-free ConcurrentLinkedQueue implement it."
+    },
+    {
+      "system": "Web browsers",
+      "where": "The HTML event loop takes tasks from task queues in FIFO order within each queue."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "stack",
+      "role": "Two stacks make a queue with amortized O(1) operations, useful in purely functional code."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "singly-linked-list",
+      "role": "Enqueue at the tail and dequeue at the head, O(1) worst case."
+    },
+    {
+      "id": "ring-buffer",
+      "role": "Array representation with wrapping indices, used for bounded queues."
+    }
+  ],
+  "operations": [
+    {
+      "name": "enqueue",
+      "time": "O(1)",
+      "note": "Amortized when the representation is a growable ring buffer or two stacks."
+    },
+    {
+      "name": "dequeue",
+      "time": "O(1)",
+      "note": "Amortized for the two-stack queue: a reversal moves each element once."
+    },
+    {
+      "name": "peek front",
+      "time": "O(1)"
+    }
+  ],
+  "space": "O(n)",
+  "advantages": [
+    "Serves in arrival order, so no element waits behind a later one (fairness).",
+    "All operations are O(1) on standard representations.",
+    "Decouples a producer from a consumer that runs at a different pace."
+  ],
+  "disadvantages": [
+    "No access to anything but the front; urgent items wait behind everything older.",
+    "An unbounded queue hides overload: if producers outpace consumers it grows until memory runs out.",
+    "The obvious array version (shift from the front) is O(n) per dequeue unless indices wrap."
+  ],
+  "often_used_with": [
+    {
+      "id": "breadth-first-search",
+      "why": "The BFS frontier is a queue, which is why vertices are visited in order of distance."
+    },
+    {
+      "id": "producer-consumer",
+      "why": "The buffer between producers and consumers is a bounded, thread-safe queue."
+    },
+    {
+      "id": "event-loop",
+      "why": "The event loop takes callbacks from a queue of ready tasks, one at a time."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "priority-queue",
+      "difference": "A queue removes the oldest element; a priority queue removes the best by a key, regardless of arrival order."
+    },
+    {
+      "id": "stack",
+      "difference": "A queue removes the oldest element (FIFO); a stack removes the newest (LIFO)."
+    },
+    {
+      "id": "ring-buffer",
+      "difference": "Queue is the FIFO contract; a ring buffer is one fixed-capacity array layout that implements it."
+    }
+  ]
+}

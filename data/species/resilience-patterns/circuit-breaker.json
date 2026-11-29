@@ -1,0 +1,104 @@
+{
+  "id": "circuit-breaker",
+  "name": "Circuit breaker",
+  "aliases": [],
+  "family": "resilience-patterns",
+  "level": "pattern",
+  "tags": [
+    "resilience",
+    "fail-fast"
+  ],
+  "definition": "A wrapper around calls to a dependency that tracks failures and, once they pass a threshold, opens: calls fail immediately without reaching the dependency for a cool-down period. Then it lets trial calls through (half-open) and closes again if they succeed, or reopens if they fail.",
+  "diagnosis": "A three-state machine (closed, open, half-open) shared by every caller of one dependency, which rejects calls locally while open; it decides whether to call, not when to try again.",
+  "choose_when": "A remote dependency can fail or hang for minutes, and continuing to call it would tie up threads or connections and slow every caller, so failing fast is better than waiting.",
+  "analogies": [
+    {
+      "title": "Electrical circuit breaker",
+      "text": "Too much current (failures over the threshold) trips the breaker (open), cutting the circuit so the wiring (your threads) does not burn; after the fault is fixed you reset it (half-open trial).",
+      "breaks": "A household breaker stays off until someone resets it by hand; a software breaker tries again by itself after the cool-down."
+    },
+    {
+      "title": "Calling a closed shop",
+      "text": "After three unanswered calls to a shop you stop phoning for an hour (open) and tell customers it is unavailable; after the hour you try once (half-open) before telling everyone it is back.",
+      "breaks": "You remember for yourself; the software breaker remembers for every caller in the process."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type BreakerState = \"closed\" | \"open\" | \"half-open\";\n\nclass CircuitBreaker {\n  state: BreakerState = \"closed\";\n  private failures = 0;\n  private openedAt = 0;\n\n  constructor(\n    private readonly threshold: number,\n    private readonly coolDownMs: number,\n    private readonly now: () => number,\n  ) {}\n\n  async call<T>(op: () => Promise<T>): Promise<T> {\n    if (this.state === \"open\") {\n      if (this.now() - this.openedAt < this.coolDownMs) {\n        throw new Error(\"circuit open\"); // fail fast, no call made\n      }\n      this.state = \"half-open\";\n    }\n    try {\n      const result = await op();\n      this.state = \"closed\";\n      this.failures = 0;\n      return result;\n    } catch (error) {\n      this.failures++;\n      if (this.state === \"half-open\" || this.failures >= this.threshold) {\n        this.state = \"open\";\n        this.openedAt = this.now();\n      }\n      throw error;\n    }\n  }\n}",
+      "check": "let t = 0;\nlet calls = 0;\nlet healthy = false;\nconst op = async () => { calls++; if (!healthy) throw new Error(\"down\"); return 1; };\nconst cb = new CircuitBreaker(3, 1000, () => t);\nfor (let i = 0; i < 3; i++) await cb.call(op).catch(() => {});\nif (cb.state !== \"open\" || calls !== 3) throw new Error(\"should open\");\nlet msg = \"\";\nawait cb.call(op).catch((e) => (msg = e.message));\nif (msg !== \"circuit open\" || calls !== 3) throw new Error(\"fail fast\");\nt = 1000;\nawait cb.call(op).catch(() => {});\nif (cb.state !== \"open\" || calls !== 4) throw new Error(\"trial fail reopens\");\nt = 2000; healthy = true;\nif ((await cb.call(op)) !== 1 || cb.state !== \"closed\") throw new Error(\"close\");",
+      "note": "This sketch counts consecutive failures and lets every concurrent call through while half-open; libraries use a sliding window and admit a fixed number of trials."
+    },
+    {
+      "language": "python",
+      "code": "import time\nfrom collections.abc import Callable\nfrom typing import TypeVar\n\nT = TypeVar(\"T\")\n\n\nclass CircuitOpen(Exception):\n    pass\n\n\nclass CircuitBreaker:\n    def __init__(self, threshold: int, cool_down: float,\n                 now: Callable[[], float] = time.monotonic) -> None:\n        self.threshold, self.cool_down, self.now = threshold, cool_down, now\n        self.state, self.failures, self.opened_at = \"closed\", 0, 0.0\n\n    def call(self, op: Callable[[], T]) -> T:\n        if self.state == \"open\":\n            if self.now() - self.opened_at < self.cool_down:\n                raise CircuitOpen()\n            self.state = \"half-open\"\n        try:\n            result = op()\n        except Exception:\n            self.failures += 1\n            if self.state == \"half-open\" or self.failures >= self.threshold:\n                self.state, self.opened_at = \"open\", self.now()\n            raise\n        self.state, self.failures = \"closed\", 0\n        return result",
+      "check": "clock = [0.0]\ncalls = [0]\nhealthy = [False]\ndef op():\n    calls[0] += 1\n    if not healthy[0]:\n        raise IOError(\"down\")\n    return 1\ncb = CircuitBreaker(2, 5.0, now=lambda: clock[0])\nfor _ in range(2):\n    try:\n        cb.call(op)\n    except IOError:\n        pass\nassert cb.state == \"open\"\ntry:\n    cb.call(op)\n    raise AssertionError(\"should fail fast\")\nexcept CircuitOpen:\n    assert calls[0] == 2\nclock[0], healthy[0] = 5.0, True\nassert cb.call(op) == 1 and cb.state == \"closed\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Resilience4j",
+      "where": "CircuitBreaker with states CLOSED, OPEN and HALF_OPEN, a count- or time-based sliding window, failureRateThreshold and permittedNumberOfCallsInHalfOpenState."
+    },
+    {
+      "system": "Netflix Hystrix",
+      "where": "HystrixCircuitBreaker opened when the error percentage over a rolling window passed a threshold; the library is now in maintenance mode."
+    },
+    {
+      "system": "Polly (.NET)",
+      "where": "The circuit breaker strategy breaks after a failure ratio over a sampling duration and rejects calls with BrokenCircuitException while open."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "finite-state-machine",
+      "role": "Closed, open and half-open, with transitions on failure count, time and trial outcome."
+    },
+    {
+      "term": "failure counter or sliding window",
+      "role": "Measures recent failures to decide when to open."
+    },
+    {
+      "term": "monotonic clock",
+      "role": "Measures the cool-down; injected so tests control time."
+    }
+  ],
+  "operations": [
+    {
+      "name": "call (overhead)",
+      "time": "O(1)",
+      "note": "A state check and a counter update around the wrapped call."
+    }
+  ],
+  "advantages": [
+    "Callers get an error in microseconds instead of waiting for a timeout from a dead dependency.",
+    "Stops piling load onto a failing service, giving it room to recover.",
+    "Its state is a clear health signal for dashboards and fallbacks (serve cached data while open)."
+  ],
+  "disadvantages": [
+    "Thresholds and cool-downs need tuning: too sensitive and it trips on noise, too lax and it trips after the damage.",
+    "Per-process state: each instance of a service learns separately that a dependency is down.",
+    "While open it rejects calls that might have succeeded, for example when only one of several backend hosts is down."
+  ],
+  "often_used_with": [
+    {
+      "id": "retry-with-backoff",
+      "why": "Retries handle short blips while the breaker cuts off sustained failures, and an open breaker makes retries fail at once."
+    },
+    {
+      "id": "middleware",
+      "why": "HTTP client stacks install the breaker as one layer around outgoing requests."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "retry-with-backoff",
+      "difference": "Retry decides when one caller calls again; a circuit breaker stops all callers from calling, based on shared failure history."
+    },
+    {
+      "id": "token-bucket",
+      "difference": "A token bucket limits the rate of calls whether they succeed or not; a breaker reacts only to failures and blocks completely while open."
+    }
+  ]
+}

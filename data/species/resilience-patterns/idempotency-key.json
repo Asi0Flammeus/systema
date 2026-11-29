@@ -1,0 +1,109 @@
+{
+  "id": "idempotency-key",
+  "name": "Idempotency key",
+  "aliases": [
+    "request id for deduplication",
+    "client token"
+  ],
+  "family": "resilience-patterns",
+  "level": "pattern",
+  "tags": [
+    "resilience",
+    "deduplication"
+  ],
+  "definition": "A unique key that the client generates for one logical operation and sends with every attempt of it; the server records the key with the outcome of the first attempt and answers any later request carrying the same key with that stored outcome instead of executing the operation again.",
+  "diagnosis": "Deduplication by a client-chosen identifier of intent, not by request content: two identical payloads with different keys are two operations, and a retry with the same key is the same one.",
+  "choose_when": "A client must be able to retry a side-effecting request (a charge, an order, a transfer) after a timeout without knowing whether the first attempt was executed.",
+  "analogies": [
+    {
+      "title": "Numbered cheque",
+      "text": "Each cheque carries a serial number (the key); if the same cheque is presented twice, the bank sees the number already cleared and refuses to pay again, returning the first result.",
+      "breaks": "A bank rejects the duplicate; an idempotency key returns the original response as if it were new."
+    },
+    {
+      "title": "Order number at a takeaway",
+      "text": "You give your order number (key) when asking 'is my order coming?'; staff look it up and tell you its status rather than cooking a second meal.",
+      "breaks": "Order numbers are assigned by the shop; idempotency keys are chosen by the client."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Entry = { body: string; response?: string };\n\nclass IdempotentEndpoint {\n  private keys = new Map<string, Entry>();\n\n  constructor(private readonly execute: (body: string) => Promise<string>) {}\n\n  async handle(key: string, body: string): Promise<string> {\n    const prior = this.keys.get(key);\n    if (prior) {\n      if (prior.body !== body) throw new Error(\"422 key reused\");\n      if (prior.response === undefined) throw new Error(\"409 in flight\");\n      return prior.response; // replay, do not execute again\n    }\n    const entry: Entry = { body };\n    this.keys.set(key, entry); // claim the key before working\n    try {\n      entry.response = await this.execute(body);\n      return entry.response;\n    } catch (error) {\n      this.keys.delete(key); // a failed attempt may be retried\n      throw error;\n    }\n  }\n}",
+      "check": "let charges = 0;\nconst api = new IdempotentEndpoint(async (b) => { charges++; return \"charged \" + b; });\nconst first = await api.handle(\"k1\", \"10 EUR\");\nconst again = await api.handle(\"k1\", \"10 EUR\");\nif (first !== again || charges !== 1) throw new Error(\"duplicate charge\");\nawait api.handle(\"k2\", \"10 EUR\");\nif (charges !== 2) throw new Error(\"new key is a new operation\");\nlet err = \"\";\nawait api.handle(\"k1\", \"99 EUR\").catch((e) => (err = e.message));\nif (!err.startsWith(\"422\")) throw new Error(\"mismatched body accepted\");\nconst slow = api.handle(\"k3\", \"1 EUR\");\nawait api.handle(\"k3\", \"1 EUR\").catch((e) => (err = e.message));\nawait slow;\nif (!err.startsWith(\"409\")) throw new Error(\"concurrent duplicate ran\");",
+      "note": "Production stores keys in the database in the same transaction as the side effect, with an expiry, and compares a hash of the body."
+    },
+    {
+      "language": "python",
+      "code": "import hashlib\nfrom collections.abc import Callable\n\n\nclass IdempotentEndpoint:\n    def __init__(self, execute: Callable[[bytes], str]) -> None:\n        self._execute = execute\n        self._seen: dict[str, tuple[str, str]] = {}  # key: (hash, reply)\n\n    def handle(self, key: str, body: bytes) -> str:\n        digest = hashlib.sha256(body).hexdigest()\n        if key in self._seen:\n            stored_digest, reply = self._seen[key]\n            if stored_digest != digest:\n                raise ValueError(\"key reused with a different body\")\n            return reply  # replay the first outcome\n        reply = self._execute(body)\n        self._seen[key] = (digest, reply)\n        return reply",
+      "check": "charges = []\napi = IdempotentEndpoint(lambda b: charges.append(b) or \"ok %d\" % len(charges))\nassert api.handle(\"k1\", b\"10\") == api.handle(\"k1\", b\"10\") == \"ok 1\"\nassert api.handle(\"k2\", b\"10\") == \"ok 2\" and len(charges) == 2\ntry:\n    api.handle(\"k1\", b\"99\")\n    raise AssertionError(\"mismatch accepted\")\nexcept ValueError:\n    pass",
+      "note": "Single-threaded sketch; concurrent requests need the key claimed atomically before executing, as the TypeScript version does."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Stripe API",
+      "where": "The Idempotency-Key header on POST requests: the first result, including errors, is saved and replayed for the same key; reusing a key with different parameters returns an error; keys can be pruned after 24 hours."
+    },
+    {
+      "system": "IETF",
+      "where": "The httpapi working group draft 'The Idempotency-Key HTTP Header Field' standardizes the header for non-idempotent methods such as POST and PATCH."
+    },
+    {
+      "system": "Amazon EC2",
+      "where": "RunInstances and other mutating calls accept a ClientToken; repeating the call with the same token returns the original result instead of launching more instances."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "map",
+      "role": "Key to stored outcome, kept in a durable store with an expiry."
+    },
+    {
+      "term": "unique identifier",
+      "role": "A UUID or other client-generated value naming one logical operation."
+    },
+    {
+      "term": "hash function",
+      "role": "Fingerprints the request body so a reused key with a different payload is detected."
+    }
+  ],
+  "operations": [
+    {
+      "name": "handle a repeated key",
+      "time": "O(1) average",
+      "note": "One lookup in a hash index; no re-execution."
+    }
+  ],
+  "space": "O(keys retained), bounded by the retention window",
+  "advantages": [
+    "Makes at-least-once delivery behave as exactly-once execution for the operation it guards.",
+    "The client can retry blindly after any network failure, without a separate 'did it happen?' query.",
+    "Replays return the original response, so a retry is indistinguishable from the first answer."
+  ],
+  "disadvantages": [
+    "The key must be stored atomically with the side effect, or a crash between them executes twice or loses the record.",
+    "Storage grows with request volume until keys expire, and a retry after expiry executes again.",
+    "Clients must generate and persist keys correctly; a new key per retry silently disables the protection."
+  ],
+  "often_used_with": [
+    {
+      "id": "retry-with-backoff",
+      "why": "Each retry resends the same key, so backoff can be applied to non-idempotent calls."
+    },
+    {
+      "id": "event-sourcing",
+      "why": "Commands carry an id that is stored with the resulting events, so a replayed command produces no new events."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "memoization",
+      "difference": "Memoization caches a pure function by its arguments; an idempotency key deduplicates a side-effecting operation by a key the client chose, regardless of the arguments."
+    },
+    {
+      "id": "cache-aside",
+      "difference": "A cache entry may be evicted or recomputed freely; an idempotency record is part of correctness and must outlive every possible retry."
+    }
+  ]
+}

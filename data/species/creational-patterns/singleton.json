@@ -1,0 +1,104 @@
+{
+  "id": "singleton",
+  "name": "Singleton",
+  "aliases": [],
+  "family": "creational-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "creational"
+  ],
+  "definition": "A pattern in which a class keeps its only instance in a static field, makes its constructor inaccessible to clients, and exposes a static accessor that creates the instance on first use and returns that same instance thereafter. GoF intent: ensure a class only has one instance, and provide a global point of access to it.",
+  "diagnosis": "The class itself enforces uniqueness, so no client can construct a second instance. A global variable gives global access without uniqueness (anyone may create another), and a dependency injection container's single instance is unique only by convention of that container.",
+  "choose_when": "Exactly one instance must exist by the nature of the resource (the process runtime, a device handle, a process-wide registry) and passing it explicitly to every user is impractical.",
+  "analogies": [
+    {
+      "title": "A country's central bank",
+      "text": "There is one per currency by law (single instance), nobody can found a second one (inaccessible constructor), and everyone reaches it by name (global access point).",
+      "breaks": "One country may have several currencies; a singleton is unique only per process, or per class loader in Java."
+    },
+    {
+      "title": "The referee's match clock",
+      "text": "Every official reads the time from the one clock on the field rather than each keeping their own, so nobody disagrees about when the match ends.",
+      "breaks": "Officials can see the clock is shared; with a singleton, code that calls getInstance() hides that it depends on shared state."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Singleton\nclass Registry {\n  private static instance: Registry | undefined;\n  private readonly entries = new Map<string, string>();\n\n  private constructor() {} // clients cannot call new Registry()\n\n  static getInstance(): Registry {\n    if (Registry.instance === undefined) {\n      Registry.instance = new Registry(); // created on first use\n    }\n    return Registry.instance;\n  }\n\n  set(key: string, value: string): void {\n    this.entries.set(key, value);\n  }\n  get(key: string): string | undefined {\n    return this.entries.get(key);\n  }\n}\n\n// Every client reaches the same instance through the class.\nRegistry.getInstance().set(\"locale\", \"fr\");\nconst locale = Registry.getInstance().get(\"locale\");",
+      "check": "if (locale !== \"fr\") throw new Error(\"state not shared\");\nif (Registry.getInstance() !== Registry.getInstance()) {\n  throw new Error(\"two instances\");\n}",
+      "note": "JavaScript runs one thread per realm, so lazy creation needs no lock; an ES module's top-level object is the more common singleton there."
+    },
+    {
+      "language": "python",
+      "code": "import threading\n\n\nclass Config:  # Singleton\n    _instance: \"Config | None\" = None\n    _lock = threading.Lock()\n    values: dict[str, str]\n\n    def __new__(cls) -> \"Config\":\n        if cls._instance is None:\n            with cls._lock:  # two threads may both have seen None\n                if cls._instance is None:\n                    instance = super().__new__(cls)\n                    instance.values = {}\n                    cls._instance = instance\n        return cls._instance\n\n\nConfig().values[\"mode\"] = \"prod\"",
+      "check": "seen = []\nthreads = [threading.Thread(target=lambda: seen.append(Config()))\n           for _ in range(8)]\nfor t in threads:\n    t.start()\nfor t in threads:\n    t.join()\nassert all(c is seen[0] for c in seen) and seen[0] is Config()\nassert Config().values == {\"mode\": \"prod\"}",
+      "note": "In Python a module is already a singleton, cached in sys.modules; a class like this is needed only when the instance must be created lazily or subclassed."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.lang.Runtime.getRuntime() returns the one Runtime of the running JVM; Runtime has no public constructor."
+    },
+    {
+      "system": "Python",
+      "where": "None is the only instance of NoneType, and type(None)() returns that same object; a module imported twice is the one object cached in sys.modules."
+    },
+    {
+      "system": "Spring",
+      "where": "Beans are singleton-scoped by default: one instance per ApplicationContext, enforced by the container rather than by the class."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "term:static field",
+      "role": "Holds the one instance, owned by the class itself."
+    },
+    {
+      "term": "term:private constructor",
+      "role": "Prevents clients from creating a second instance."
+    },
+    {
+      "term": "term:lazy initialization",
+      "role": "Creates the instance on the first call of the accessor."
+    },
+    {
+      "id": "mutex",
+      "role": "Guards the first creation so two threads cannot both create an instance."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "Uniqueness is guaranteed by the class, not by every caller's discipline.",
+    "The instance is created only if and when it is first needed.",
+    "The accessor is a single point where a subclass or a differently configured instance can later be returned, without changing callers."
+  ],
+  "disadvantages": [
+    "Hidden global state: a function that calls getInstance() does not show the dependency in its signature.",
+    "Tests cannot easily replace or reset the instance, and state leaks from one test to the next.",
+    "Lazy creation under threads needs a lock or a language guarantee (Java's holder idiom), or two instances can be created.",
+    "Unique only per process, class loader or module instance: a bundle that includes a module twice gets two instances."
+  ],
+  "often_used_with": [
+    {
+      "id": "abstract-factory",
+      "why": "An application usually needs a single ConcreteFactory, so GoF implement it as a singleton."
+    },
+    {
+      "id": "facade",
+      "why": "A subsystem usually needs only one facade object, often made a singleton."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "dependency-injection",
+      "difference": "A singleton is fetched by its users from the class, which enforces uniqueness; with dependency injection a container creates one instance and passes it in, so users can receive a substitute and the class does not know it is shared."
+    },
+    {
+      "id": "flyweight",
+      "difference": "Flyweight shares many instances, one per distinct intrinsic state, through a factory; singleton has exactly one instance of its class."
+    }
+  ]
+}

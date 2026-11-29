@@ -282,7 +282,7 @@ button { cursor: pointer; }
 .card-head h1 { font: 400 var(--t3)/1.1 var(--display); letter-spacing: 0.005em; }
 .aliases { color: var(--ink-soft); font-size: var(--t-1); margin-top: var(--s1); }
 .badges { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
-.nature { font-size: var(--t-1); padding: 3px var(--s2); border: 1px solid var(--accent); color: var(--accent); border-radius: var(--r-small); white-space: nowrap; }
+.level-badge { font-size: var(--t-1); padding: 3px var(--s2); border: 1px solid var(--accent); color: var(--accent); border-radius: var(--r-small); white-space: nowrap; }
 .known-toggle {
   min-height: var(--tap);
   display: inline-flex;

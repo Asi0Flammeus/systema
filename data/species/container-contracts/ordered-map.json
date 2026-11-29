@@ -1,0 +1,140 @@
+{
+  "id": "ordered-map",
+  "name": "Ordered map",
+  "aliases": [
+    "sorted map",
+    "sorted dictionary",
+    "navigable map"
+  ],
+  "family": "container-contracts",
+  "level": "abstract",
+  "definition": "A map whose keys are kept in the order of a comparison function, so it can iterate in key order and answer floor (greatest key at most k), ceiling (least key at least k), minimum, maximum and range queries. Insertion order plays no role.",
+  "diagnosis": "Ordered by key comparison, not by hash and not by insertion: it supports 'nearest key' and range questions that a plain map cannot answer without sorting all keys.",
+  "choose_when": "You look up by key and also need sorted iteration, the nearest key below or above a value, or all keys within an interval, as in time series, schedules or price levels.",
+  "analogies": [
+    {
+      "title": "Telephone directory",
+      "text": "Names are printed in alphabetical order, so you can find a name, see who comes just before or after it, or read every name between 'Ma' and 'Mc'.",
+      "breaks": "A printed directory is rebuilt yearly; an ordered map keeps the order under every insert and delete."
+    },
+    {
+      "title": "Library shelf by call number",
+      "text": "Books stand in call-number order; to find 'the first book at or after 510' you go to the spot and take the next book on the shelf.",
+      "breaks": "Inserting a book on a real shelf may shift many books; a tree-based ordered map inserts in O(log n)."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Over two parallel sorted arrays: O(log n) lookup, O(n) insert.\nclass SortedArrayMap<V> {\n  private keys: number[] = [];\n  private vals: V[] = [];\n\n  // Index of the first key >= key (lower bound).\n  private lower(key: number): number {\n    let [lo, hi] = [0, this.keys.length];\n    while (lo < hi) {\n      const mid = (lo + hi) >> 1;\n      if (this.keys[mid] < key) lo = mid + 1;\n      else hi = mid;\n    }\n    return lo;\n  }\n\n  get(key: number): V | undefined {\n    const i = this.lower(key);\n    return this.keys[i] === key ? this.vals[i] : undefined;\n  }\n\n  set(key: number, value: V): void {\n    const i = this.lower(key);\n    if (this.keys[i] === key) {\n      this.vals[i] = value;\n    } else {\n      this.keys.splice(i, 0, key);\n      this.vals.splice(i, 0, value);\n    }\n  }\n\n  floor(key: number): number | undefined {\n    const i = this.lower(key);\n    return this.keys[i] === key ? key : this.keys[i - 1];\n  }\n\n  range(lo: number, hi: number): [number, V][] {\n    const out: [number, V][] = [];\n    const n = this.keys.length;\n    for (let i = this.lower(lo); i < n && this.keys[i] < hi; i++) {\n      out.push([this.keys[i], this.vals[i]]);\n    }\n    return out;\n  }\n}",
+      "check": "const m = new SortedArrayMap<string>();\nfor (const k of [50, 10, 40, 20, 30]) m.set(k, 'v' + k);\nm.set(20, 'twenty');\nif (m.get(20) !== 'twenty' || m.get(25) !== undefined) throw new Error('get');\nif (m.floor(35) !== 30 || m.floor(40) !== 40 || m.floor(5) !== undefined) {\n  throw new Error('floor');\n}\nconst r = m.range(20, 50).map(([k]) => k).join();\nif (r !== '20,30,40') throw new Error('range ' + r);\nif (m.range(0, 100).length !== 5) throw new Error('size');",
+      "note": "A sorted array keeps the snippet short; production ordered maps use a balanced tree, a B-tree or a skip list to make insertion O(log n)."
+    },
+    {
+      "language": "python",
+      "code": "import bisect\nfrom typing import Generic, Iterator, Optional, TypeVar\n\nV = TypeVar(\"V\")\n\n\nclass SortedArrayMap(Generic[V]):\n    \"\"\"Keys kept sorted: lookup O(log n); insert shifts, O(n).\"\"\"\n\n    def __init__(self) -> None:\n        self._keys: list[int] = []\n        self._vals: list[V] = []\n\n    def _index(self, key: int) -> int:\n        i = bisect.bisect_left(self._keys, key)\n        found = i < len(self._keys) and self._keys[i] == key\n        return i if found else -1 - i\n\n    def __setitem__(self, key: int, value: V) -> None:\n        i = self._index(key)\n        if i >= 0:\n            self._vals[i] = value\n        else:\n            self._keys.insert(-1 - i, key)\n            self._vals.insert(-1 - i, value)\n\n    def __getitem__(self, key: int) -> V:\n        i = self._index(key)\n        if i < 0:\n            raise KeyError(key)\n        return self._vals[i]\n\n    def ceiling(self, key: int) -> Optional[int]:\n        i = bisect.bisect_left(self._keys, key)\n        return self._keys[i] if i < len(self._keys) else None\n\n    def floor(self, key: int) -> Optional[int]:\n        i = bisect.bisect_right(self._keys, key)\n        return self._keys[i - 1] if i else None\n\n    def between(self, lo: int, hi: int) -> Iterator[tuple[int, V]]:\n        i = bisect.bisect_left(self._keys, lo)\n        j = bisect.bisect_left(self._keys, hi)\n        return zip(self._keys[i:j], self._vals[i:j])",
+      "check": "m: SortedArrayMap[str] = SortedArrayMap()\nfor k in (50, 10, 40, 20, 30):\n    m[k] = f\"v{k}\"\nm[20] = \"twenty\"\nassert m[20] == \"twenty\" and m[50] == \"v50\"\nassert m.floor(35) == 30 and m.floor(5) is None\nassert m.ceiling(35) == 40 and m.ceiling(51) is None\nassert [k for k, _ in m.between(20, 50)] == [20, 30, 40]\ntry:\n    m[25]\nexcept KeyError:\n    pass\nelse:\n    raise AssertionError(\"missing key\")"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java",
+      "where": "java.util.TreeMap is a red-black tree implementing NavigableMap: floorKey, ceilingKey, headMap, tailMap and subMap."
+    },
+    {
+      "system": "C++",
+      "where": "std::map is an ordered map (a red-black tree in libstdc++); lower_bound and upper_bound give ceiling-style queries."
+    },
+    {
+      "system": "Rust",
+      "where": "std::collections::BTreeMap is a B-tree; range() iterates the keys within bounds in order."
+    },
+    {
+      "system": "Redis",
+      "where": "Sorted sets order members by score and answer ZRANGEBYSCORE with a skip list."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "comparison",
+      "role": "A total order on keys; it, not a hash, decides placement and equality."
+    }
+  ],
+  "fulfilled_by": [
+    {
+      "id": "red-black-tree",
+      "role": "Balanced-tree representation: O(log n) for every operation, worst case."
+    },
+    {
+      "id": "b-tree",
+      "role": "Cache- and disk-friendly representation with many keys per node."
+    },
+    {
+      "id": "skip-list",
+      "role": "Randomized representation with O(log n) expected operations, easy to make concurrent."
+    },
+    {
+      "id": "dynamic-array",
+      "role": "Sorted-array representation used in the snippet: fast lookup, O(n) insert."
+    }
+  ],
+  "operations": [
+    {
+      "name": "get, put, delete",
+      "time": "O(log n)",
+      "note": "Balanced tree; the snippet's sorted array has O(n) put and delete."
+    },
+    {
+      "name": "floor, ceiling",
+      "time": "O(log n)"
+    },
+    {
+      "name": "min or max key",
+      "time": "O(log n)",
+      "note": "O(1) when the representation caches the ends."
+    },
+    {
+      "name": "range query returning k pairs",
+      "time": "O(log n + k)"
+    },
+    {
+      "name": "iterate in key order",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(n)",
+  "advantages": [
+    "Answers nearest-key and range queries in O(log n + k), which a hash map can only do by sorting all keys.",
+    "Iteration order is deterministic and sorted, independent of insertion history.",
+    "Tree representations have O(log n) worst-case bounds, with no hash-flooding risk."
+  ],
+  "disadvantages": [
+    "O(log n) per lookup, slower than a hash map's O(1) average when order is not needed.",
+    "Keys need a total order consistent with equality; an inconsistent comparator silently loses or duplicates entries.",
+    "Tree nodes scatter in memory, so lookups miss the cache more than a flat hash table (B-trees mitigate this)."
+  ],
+  "often_used_with": [
+    {
+      "id": "binary-search",
+      "why": "Floor and ceiling over a sorted representation are binary searches for the insertion point."
+    },
+    {
+      "id": "lsm-tree",
+      "why": "The LSM tree's memtable is an ordered map so that it can be flushed to disk as a sorted run."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "map",
+      "difference": "A map promises no order; an ordered map iterates by key and answers floor, ceiling and range. Insertion-ordered maps (Python dict, Java LinkedHashMap) are not ordered maps: they follow insertion, not key order."
+    },
+    {
+      "id": "binary-search-tree",
+      "difference": "Ordered map is the contract; a binary search tree, balanced (red-black, AVL) or not, is one representation of it."
+    },
+    {
+      "id": "priority-queue",
+      "difference": "A priority queue only exposes its best element; an ordered map exposes every key, in order, with lookup by key."
+    }
+  ]
+}

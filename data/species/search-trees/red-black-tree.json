@@ -1,0 +1,118 @@
+{
+  "id": "red-black-tree",
+  "name": "Red-black tree",
+  "aliases": [
+    "RB tree",
+    "rbtree"
+  ],
+  "family": "search-trees",
+  "level": "concrete",
+  "definition": "A binary search tree whose nodes carry one colour bit, red or black, under two rules: a red node has no red child, and every path from a node down to an empty subtree passes the same number of black nodes. Inserts and deletes restore the rules with recolouring and at most two (insert) or three (delete) rotations.",
+  "diagnosis": "Balance is measured in black nodes per path, not in heights: equal black height plus no red-red edge forces height at most 2 log2(n + 1), and it is the binary encoding of a 2-3-4 tree (a black node with its red children is one B-tree node).",
+  "choose_when": "You need an ordered map with worst-case O(log n) updates and frequent inserts and deletes, as in a scheduler queue or a standard library map.",
+  "analogies": [
+    {
+      "title": "Ranked and helper staff",
+      "text": "Every reporting chain from the director down to a desk passes through the same number of ranked managers (black nodes), and an assistant (red node) may never report to another assistant. Assistants can lengthen a chain at most twofold.",
+      "breaks": "A reorganisation in an office moves people; a rotation moves only links, and the left-to-right order of keys never changes."
+    },
+    {
+      "title": "Folded 2-3-4 tree",
+      "text": "Take a node of a 2-3-4 tree with three keys and write it as a black parent with two red children: each red edge is a fold that holds a fat node together inside a binary tree.",
+      "breaks": "This one is exact for left-leaning variants; classic red-black trees allow several binary shapes for the same 2-3-4 node."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Color = \"R\" | \"B\";\ntype Node = { c: Color; l: Tree; k: number; r: Tree };\ntype Tree = Node | null;\ntype Parts = [Tree, number, Tree, number, Tree, number, Tree];\n\nconst red = (t: Tree): t is Node => t !== null && t.c === \"R\";\nconst mk = (c: Color, l: Tree, k: number, r: Tree): Node =>\n  ({ c, l, k, r });\n\n// The four red-red cases under a black node, each rotated into\n// a red node with two black children.\nfunction balance(c: Color, l: Tree, k: number, r: Tree): Node {\n  let p: Parts | null = null;\n  if (c === \"B\") {\n    if (red(l) && red(l.l)) p = [l.l.l, l.l.k, l.l.r, l.k, l.r, k, r];\n    else if (red(l) && red(l.r)) p = [l.l, l.k, l.r.l, l.r.k, l.r.r, k, r];\n    else if (red(r) && red(r.l)) p = [l, k, r.l.l, r.l.k, r.l.r, r.k, r.r];\n    else if (red(r) && red(r.r)) p = [l, k, r.l, r.k, r.r.l, r.r.k, r.r.r];\n  }\n  if (!p) return mk(c, l, k, r);\n  const [a, x, b, y, cc, z, d] = p;\n  return mk(\"R\", mk(\"B\", a, x, b), y, mk(\"B\", cc, z, d));\n}\n\nfunction insert(t: Tree, key: number): Node {\n  const ins = (n: Tree): Node => {\n    if (!n) return mk(\"R\", null, key, null); // new keys enter red\n    if (key < n.k) return balance(n.c, ins(n.l), n.k, n.r);\n    if (key > n.k) return balance(n.c, n.l, n.k, ins(n.r));\n    return n;\n  };\n  return { ...ins(t), c: \"B\" }; // the root is always black\n}\n\nfunction has(t: Tree, key: number): boolean {\n  while (t && t.k !== key) t = key < t.k ? t.l : t.r;\n  return t !== null;\n}",
+      "check": "let t: Tree = null;\nfor (let k = 1; k <= 1000; k++) t = insert(t, k);\nfor (let k = 0; k < 500; k++) t = insert(t, (k * 7919) % 2000 + 0.5);\nif (t.c !== \"B\") throw new Error(\"root\");\nconst keys: number[] = [];\nconst blackHeight = (n: Tree): number => {\n  if (!n) return 1;\n  if (red(n) && (red(n.l) || red(n.r))) throw new Error(\"red-red\");\n  const hl = blackHeight(n.l);\n  keys.push(n.k);\n  const hr = blackHeight(n.r);\n  if (hl !== hr) throw new Error(\"black height differs at \" + n.k);\n  return hl + (n.c === \"B\" ? 1 : 0);\n};\nblackHeight(t);\nif (keys.some((k, i) => i > 0 && keys[i - 1] >= k)) throw new Error(\"order\");\nif (keys.length !== 1500) throw new Error(\"count \" + keys.length);\nif (!has(t, 777) || has(t, 0)) throw new Error(\"has\");",
+      "note": "Okasaki's persistent formulation: the four rotation cases of insert fixup collapse into one rewrite. In-place versions (Linux, TreeMap) do the same rotations with parent pointers. Deletion is longer and not shown."
+    },
+    {
+      "language": "python",
+      "code": "from typing import Optional\n\n# A tree is None or a tuple (color, left, key, right).\nTree = Optional[tuple]\n\n\ndef balance(color: str, left: Tree, key: int, right: Tree) -> tuple:\n    match (color, left, key, right):\n        case ((\"B\", (\"R\", (\"R\", a, x, b), y, c), z, d)\n              | (\"B\", (\"R\", a, x, (\"R\", b, y, c)), z, d)\n              | (\"B\", a, x, (\"R\", (\"R\", b, y, c), z, d))\n              | (\"B\", a, x, (\"R\", b, y, (\"R\", c, z, d)))):\n            # A red child with a red child under a black node:\n            # rotate into a red node with two black children.\n            return (\"R\", (\"B\", a, x, b), y, (\"B\", c, z, d))\n    return (color, left, key, right)\n\n\ndef insert(tree: Tree, key: int) -> tuple:\n    def ins(t: Tree) -> tuple:\n        if t is None:\n            return (\"R\", None, key, None)  # new keys enter red\n        color, left, k, right = t\n        if key < k:\n            return balance(color, ins(left), k, right)\n        if key > k:\n            return balance(color, left, k, ins(right))\n        return t\n\n    _, left, k, right = ins(tree)\n    return (\"B\", left, k, right)  # the root is always black",
+      "check": "t = None\nfor k in range(1, 1001):\n    t = insert(t, k)\nfor k in range(500):\n    t = insert(t, (k * 7919) % 2000 + 0.5)\nassert t[0] == \"B\"\nkeys = []\n\n\ndef black_height(n):\n    if n is None:\n        return 1\n    color, left, k, right = n\n    if color == \"R\":\n        assert not (left and left[0] == \"R\") and not (right and right[0] == \"R\")\n    hl = black_height(left)\n    keys.append(k)\n    hr = black_height(right)\n    assert hl == hr, k\n    return hl + (color == \"B\")\n\n\nblack_height(t)\nassert keys == sorted(keys) and len(keys) == 1500"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Linux kernel",
+      "where": "lib/rbtree.c and include/linux/rbtree.h, with the colour stored in the low bit of the parent pointer; the fair scheduler's runqueue (cfs_rq->tasks_timeline) is an rb_root_cached."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.TreeMap and TreeSet are red-black trees, and HashMap converts overfull bins into red-black TreeNode bins."
+    },
+    {
+      "system": "libstdc++",
+      "where": "std::map, std::set, std::multimap and std::multiset are built on _Rb_tree in bits/stl_tree.h."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "binary-search-tree",
+      "role": "The underlying ordered binary tree."
+    },
+    {
+      "id": "bit",
+      "role": "The colour of each node; Linux hides it in the low bit of the aligned parent pointer."
+    },
+    {
+      "id": "pointer",
+      "role": "Child (and usually parent) links that rotations rewire."
+    }
+  ],
+  "operations": [
+    {
+      "name": "search",
+      "time": "O(log n)",
+      "note": "Worst case; height is at most 2 log2(n + 1)."
+    },
+    {
+      "name": "insert",
+      "time": "O(log n)",
+      "note": "At most 2 rotations; recolouring may climb O(log n) levels, O(1) amortized."
+    },
+    {
+      "name": "delete",
+      "time": "O(log n)",
+      "note": "At most 3 rotations."
+    },
+    {
+      "name": "in-order traversal",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(n): key, two or three pointers and one colour bit per node",
+  "advantages": [
+    "Worst-case O(log n) for every operation with at most 3 rotations per update, so writes are cheaper than in an AVL tree.",
+    "The colour fits in one spare pointer bit, so the balance information costs no extra memory.",
+    "Rotations are few and local, which keeps augmented trees (interval trees, order-statistic trees) cheap to maintain."
+  ],
+  "disadvantages": [
+    "Up to twice as deep as a perfectly balanced tree, so lookups do more comparisons than in an AVL tree.",
+    "Delete fixup has many cases and is notoriously error-prone to implement in place.",
+    "One pointer chase per level: for disk pages or large in-memory sets a B-tree has far fewer cache misses."
+  ],
+  "often_used_with": [
+    {
+      "id": "chained-hash-table",
+      "why": "Java's HashMap stores a colliding bin as a small red-black tree once it reaches 8 entries."
+    },
+    {
+      "id": "interval-tree",
+      "why": "The usual interval tree is a red-black tree augmented with the maximum endpoint of each subtree."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "avl-tree",
+      "difference": "Red-black bounds the black nodes per path, allowing height up to 2 log2 n with O(1) rotations per update; AVL bounds sibling height difference to 1, giving 1.44 log2 n but more rotations."
+    },
+    {
+      "id": "b-tree",
+      "difference": "A red-black tree is the binary encoding of a B-tree of order 4 (2-3-4 tree): one black node plus its red children is one B-tree node with up to three keys."
+    }
+  ]
+}

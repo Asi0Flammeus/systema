@@ -33,7 +33,6 @@ export type Species = {
   aliases: string[];
   family: string;
   level: string;
-  nature?: string;
   tags?: string[];
   definition: string;
   diagnosis: string;
@@ -68,16 +67,6 @@ export type Registry = {
 
 // Errors that only mean "population is not finished"; --allow-missing reports them as pending.
 export const isPending = (error: string) => error.startsWith("missing: ") || error.startsWith("unrooted: ") || error.endsWith("has no file yet");
-
-// Drafts may still carry the older field `nature`; scripts/migrate-level.ts rewrites it.
-export const LEVEL_OF_NATURE: Record<string, string> = {
-  "primitive-type": "primitive",
-  "abstract-type": "abstract",
-  "concrete-structure": "concrete",
-  algorithm: "algorithm",
-  technique: "pattern",
-  pattern: "pattern",
-};
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
 
@@ -227,10 +216,6 @@ export function loadRegistry(): Registry {
       check(raw, speciesSchema, speciesSchema, where, errors);
       if (errors.length > before) continue; // shape is wrong: the checks below would only add noise
       const entry = raw as Species; // schema-checked just above
-      if (!entry.level) {
-        if (entry.nature) entry.level = LEVEL_OF_NATURE[entry.nature];
-        else errors.push(`${where}: carries neither level nor nature`);
-      }
       if (entry.id !== file.slice(0, -5)) errors.push(`${where}: id "${entry.id}" does not equal the file name`);
       if (entry.family !== family) errors.push(`${where}: family "${entry.family}" does not equal the directory`);
       claim(entry.id, where);
@@ -287,8 +272,12 @@ export function loadRegistry(): Registry {
           brokenLinks++;
           errors.push(`broken link: ${entry.id}.${field} ${problem}`);
         }
-        if (field === "fulfilled_by" && link.id && byId.has(link.id) && byId.get(link.id)?.level !== "concrete") {
+        const targetLevel = byId.get(link.id)?.level;
+        if (field === "fulfilled_by" && targetLevel && targetLevel !== "concrete") {
           errors.push(`${entry.id}.fulfilled_by: "${link.id}" is not a concrete structure`);
+        }
+        if (field === "primitives" && entry.level === "abstract" && targetLevel === "concrete") {
+          errors.push(`${entry.id}.primitives: "${link.id}" is a layout; a contract lists its layouts in fulfilled_by`);
         }
         if (seen.has(link.id)) errors.push(`${entry.id}.${field}: "${link.id}" listed twice`);
         seen.add(link.id);

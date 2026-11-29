@@ -1,0 +1,95 @@
+{
+  "id": "mediator",
+  "name": "Mediator",
+  "aliases": [
+    "controller (dialog sense)",
+    "hub"
+  ],
+  "family": "behavioural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "behavioural"
+  ],
+  "definition": "A pattern in which a set of Colleague objects hold a reference only to a Mediator and report their events to it, and the Mediator holds the colleagues and decides which of them to update, so the interaction rules live in one class instead of in colleague-to-colleague references. GoF intent: define an object that encapsulates how a set of objects interact; Mediator promotes loose coupling by keeping objects from referring to each other explicitly, and it lets you vary their interaction independently.",
+  "diagnosis": "Colleagues never reference each other, and the mediator knows every colleague and contains the coordination logic; it is a hub with policy, not a neutral message pipe.",
+  "choose_when": "A group of objects (widgets of a form, aircraft on a runway, chat participants) interact in many-to-many ways and the rules for who reacts to whom keep changing.",
+  "analogies": [
+    {
+      "title": "Air traffic control tower",
+      "text": "Pilots (Colleagues) do not negotiate with each other; each reports to the tower (Mediator), which knows every aircraft and decides who lands, who holds and who takes off.",
+      "breaks": "A tower failure grounds everyone; a mediator is likewise a single point that every interaction depends on."
+    },
+    {
+      "title": "Orchestra conductor",
+      "text": "Musicians follow the conductor rather than watching every other musician, and the conductor decides when each section enters."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Mediator\ninterface Mediator {\n  changed(sender: Widget): void;\n}\n\n// Colleague: knows only the Mediator.\nabstract class Widget {\n  constructor(protected readonly mediator: Mediator) {}\n}\n\n// ConcreteColleagues\nclass Checkbox extends Widget {\n  checked = false;\n  toggle(): void {\n    this.checked = !this.checked;\n    this.mediator.changed(this);\n  }\n}\nclass TextField extends Widget {\n  value = \"\";\n  enabled = false;\n  type(text: string): void {\n    this.value = text;\n    this.mediator.changed(this);\n  }\n}\nclass Button extends Widget {\n  enabled = false;\n}\n\n// ConcreteMediator: all interaction rules in one place.\nclass SignupDialog implements Mediator {\n  readonly terms = new Checkbox(this);\n  readonly email = new TextField(this);\n  readonly submit = new Button(this);\n  changed(sender: Widget): void {\n    if (sender === this.terms) this.email.enabled = this.terms.checked;\n    this.submit.enabled =\n      this.terms.checked && this.email.value.includes(\"@\");\n  }\n}\n\nconst dialog = new SignupDialog();",
+      "check": "if (dialog.email.enabled || dialog.submit.enabled) throw new Error(\"init\");\ndialog.terms.toggle();\nif (!dialog.email.enabled) throw new Error(\"email should enable\");\ndialog.email.type(\"ada@example.org\");\nif (!dialog.submit.enabled) throw new Error(\"submit should enable\");\ndialog.terms.toggle();\nif (dialog.submit.enabled || dialog.email.enabled) throw new Error(\"off\");"
+    },
+    {
+      "language": "python",
+      "code": "from __future__ import annotations\n\n\nclass Runway:  # ConcreteMediator: owns the landing policy\n    def __init__(self) -> None:\n        self.planes: list[Plane] = []\n        self.occupied_by: Plane | None = None\n\n    def register(self, plane: Plane) -> None:\n        self.planes.append(plane)\n        plane.tower = self\n\n    def request_landing(self, plane: Plane) -> bool:\n        if self.occupied_by is not None:\n            plane.status = \"holding\"\n            return False\n        self.occupied_by = plane\n        plane.status = \"landing\"\n        return True\n\n    def vacated(self, plane: Plane) -> None:\n        self.occupied_by = None\n        plane.status = \"parked\"\n        for other in self.planes:\n            if other.status == \"holding\":\n                self.request_landing(other)\n                break\n\n\nclass Plane:  # Colleague: talks only to the tower\n    def __init__(self, name: str) -> None:\n        self.name, self.status = name, \"airborne\"\n        self.tower: Runway | None = None",
+      "check": "tower = Runway()\na, b = Plane(\"A\"), Plane(\"B\")\ntower.register(a)\ntower.register(b)\nassert tower.request_landing(a) and not tower.request_landing(b)\nassert b.status == \"holding\"\ntower.vacated(a)\nassert a.status == \"parked\" and b.status == \"landing\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "MediatR (.NET)",
+      "where": "IMediator.Send routes a request object to its one registered handler, so controllers depend on the mediator and never on handler classes."
+    },
+    {
+      "system": "GUI dialogs",
+      "where": "Dialog controllers (for example an Android Activity or a Cocoa NSViewController) receive callbacks from every widget and update the others, the textbook GoF use."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "object reference",
+      "role": "Each colleague holds one reference, to the mediator; the mediator holds references to all colleagues."
+    },
+    {
+      "term": "callback",
+      "role": "Colleagues call a notification method on the mediator when their state changes."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "Colleagues are reusable because they do not know each other; n objects need n links instead of up to n(n-1)/2.",
+    "Interaction rules are in one class, so changing who reacts to whom touches one file.",
+    "The protocol between objects becomes explicit and testable through the mediator alone."
+  ],
+  "disadvantages": [
+    "The mediator tends to absorb every rule and grow into a large, hard-to-test controller.",
+    "Colleagues become unusable without a mediator, since their reactions are delegated to it.",
+    "Control flow hops through the hub on every event, which hides causality in a debugger."
+  ],
+  "often_used_with": [
+    {
+      "id": "observer",
+      "why": "Colleagues often notify the mediator through an observer subscription instead of a direct call."
+    },
+    {
+      "id": "singleton",
+      "why": "A mediator shared by one whole subsystem is often a single instance."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "observer",
+      "difference": "An observer subject broadcasts to subscribers it does not know and contains no coordination rule; a mediator knows every colleague and decides which ones to update."
+    },
+    {
+      "id": "publish-subscribe",
+      "difference": "A pub-sub broker routes messages by topic without any knowledge of what they mean; a mediator holds application logic about its specific colleagues."
+    },
+    {
+      "id": "facade",
+      "difference": "A facade is called by clients and the subsystem never calls it; a mediator is called by its colleagues and calls them back, so traffic is two-way."
+    }
+  ]
+}

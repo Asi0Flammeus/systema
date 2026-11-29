@@ -1,0 +1,98 @@
+{
+  "id": "abstract-factory",
+  "name": "Abstract factory",
+  "aliases": [
+    "kit"
+  ],
+  "family": "creational-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "creational"
+  ],
+  "definition": "A pattern in which an AbstractFactory interface declares one creation operation per kind of product in a family, each ConcreteFactory implements all of them for one variant, and the Client creates every product through the factory it was given, seeing only the AbstractProduct interfaces. GoF intent: provide an interface for creating families of related or dependent objects without specifying their concrete classes.",
+  "diagnosis": "The factory is an object passed to the client, and it creates several kinds of product that must match one another; swapping the factory object swaps the whole family at once.",
+  "choose_when": "A client must work with one of several families of products that must not be mixed (widgets per platform or theme, SQL fragments per database dialect, nodes per document format), chosen once at configuration.",
+  "analogies": [
+    {
+      "title": "A furniture collection",
+      "text": "You choose the Nordic collection (ConcreteFactory), and every chair, table and lamp you order (ConcreteProducts) comes in that style. The order form (AbstractFactory) has one line per kind of item, whatever the collection.",
+      "breaks": "A showroom will happily sell you a mixed set; an abstract factory exists to make mixing impossible from the client's side."
+    },
+    {
+      "title": "A boxed chess set",
+      "text": "One box holds every kind of piece in one design. Opening a different box changes the look of every piece at once, while the rules of play (the Client) refer only to king, queen and pawn."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// AbstractProducts\ninterface Button {\n  render(label: string): string;\n}\ninterface Checkbox {\n  render(label: string, on: boolean): string;\n}\n// AbstractFactory: one creation operation per product of the family\ninterface WidgetFactory {\n  createButton(): Button;\n  createCheckbox(): Checkbox;\n}\n// ConcreteFactories; each returns its own ConcreteProducts\nclass TextWidgets implements WidgetFactory {\n  createButton(): Button {\n    return { render: (label) => `[ ${label} ]` };\n  }\n  createCheckbox(): Checkbox {\n    return { render: (label, on) => `${on ? \"[x]\" : \"[ ]\"} ${label}` };\n  }\n}\nclass HtmlWidgets implements WidgetFactory {\n  createButton(): Button {\n    return { render: (label) => `<button>${label}</button>` };\n  }\n  createCheckbox(): Checkbox {\n    return {\n      render: (label, on) =>\n        `<label><input type=\"checkbox\"${on ? \" checked\" : \"\"}>` +\n        `${label}</label>`,\n    };\n  }\n}\n// Client: sees only the abstract types, so it cannot mix families.\nfunction settingsForm(f: WidgetFactory): string[] {\n  return [\n    f.createCheckbox().render(\"Dark mode\", true),\n    f.createButton().render(\"Save\"),\n  ];\n}",
+      "check": "const text = settingsForm(new TextWidgets());\nif (text.join(\"|\") !== \"[x] Dark mode|[ Save ]\") throw new Error(text.join());\nconst html = settingsForm(new HtmlWidgets());\nif (!html.every((s) => s.startsWith(\"<\"))) throw new Error(\"mixed family\");\nif (!html[0].includes(\"checked\")) throw new Error(\"checkbox state lost\");"
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import Callable\nfrom typing import Protocol\n\nQuoter = Callable[[str], str]  # AbstractProduct\nLimiter = Callable[[str, int], str]  # AbstractProduct\n\n\nclass Dialect(Protocol):  # AbstractFactory\n    def quoter(self) -> Quoter: ...\n    def limiter(self) -> Limiter: ...\n\n\nclass Postgres:  # ConcreteFactory, with its ConcreteProducts\n    def quoter(self) -> Quoter:\n        return lambda ident: f'\"{ident}\"'\n\n    def limiter(self) -> Limiter:\n        return lambda sql, n: f\"{sql} LIMIT {n}\"\n\n\nclass SqlServer:  # ConcreteFactory, with its ConcreteProducts\n    def quoter(self) -> Quoter:\n        return lambda ident: f\"[{ident}]\"\n\n    def limiter(self) -> Limiter:\n        return lambda sql, n: sql.replace(\"SELECT\", f\"SELECT TOP {n}\", 1)\n\n\n# Client: every product comes from the same factory, so they match.\ndef first_rows(db: Dialect, table: str, col: str, n: int) -> str:\n    q = db.quoter()\n    return db.limiter()(f\"SELECT {q(col)} FROM {q(table)}\", n)",
+      "check": "assert first_rows(Postgres(), \"users\", \"name\", 5) == \\\n    'SELECT \"name\" FROM \"users\" LIMIT 5'\nassert first_rows(SqlServer(), \"users\", \"name\", 5) == \\\n    \"SELECT TOP 5 [name] FROM [users]\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java JDBC",
+      "where": "A java.sql.Connection creates the Statement, PreparedStatement and CallableStatement objects of its own driver; application code sees only the java.sql interfaces, and switching drivers switches the whole family."
+    },
+    {
+      "system": "Java XSLT",
+      "where": "javax.xml.transform.TransformerFactory.newInstance() returns one provider's factory, whose newTransformer and newTemplates create objects of that same provider."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "factory-method",
+      "role": "Each creation operation of a ConcreteFactory is typically a factory method."
+    },
+    {
+      "term": "term:interface",
+      "role": "AbstractFactory and AbstractProduct types, the only types the client names."
+    },
+    {
+      "term": "term:object composition",
+      "role": "The client holds the factory as a field or parameter instead of inheriting from it."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "Concrete classes are named in one place, the ConcreteFactory, and nowhere in client code.",
+    "Swapping the whole family is one line: pass a different factory object.",
+    "Products from different families cannot be mixed by accident, since the client gets all of them from one factory."
+  ],
+  "disadvantages": [
+    "Adding a new kind of product changes the AbstractFactory interface and every ConcreteFactory.",
+    "Families times products classes: three themes of eight widgets are 24 ConcreteProducts plus 3 factories.",
+    "Clients are limited to the common interface; a capability only one family has requires a downcast."
+  ],
+  "often_used_with": [
+    {
+      "id": "singleton",
+      "why": "An application usually needs one ConcreteFactory per family, which GoF implement as a singleton."
+    },
+    {
+      "id": "dependency-injection",
+      "why": "The chosen factory is wired into clients once, at the composition root."
+    },
+    {
+      "id": "prototype",
+      "why": "A ConcreteFactory can hold one prototype per product and clone it, so a single factory class serves every family."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "factory-method",
+      "difference": "Abstract factory is an object with one creation method per product of a family, passed to the client; factory method is a single overridable method in the class that uses the product."
+    },
+    {
+      "id": "builder",
+      "difference": "Abstract factory returns each product immediately, one call per product, and guarantees they match; builder assembles one complex product step by step and returns it at the end."
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "id": "repository",
+  "name": "Repository",
+  "aliases": [
+    "repository pattern"
+  ],
+  "family": "state-and-storage-patterns",
+  "level": "pattern",
+  "tags": [
+    "persistence",
+    "domain-driven-design",
+    "state"
+  ],
+  "definition": "An object that presents stored domain objects of one type (an aggregate, in domain-driven design) as an in-memory collection, with operations such as add, get by id, find by a domain criterion and remove, and hides how they are persisted and queried. Domain code depends on the repository's interface, never on SQL, files or remote APIs.",
+  "diagnosis": "The interface speaks the domain's language and returns whole domain objects as if from a collection; a data access object, by contrast, mirrors the storage (one per table, with insert and update rows).",
+  "choose_when": "Domain logic must load and save entities without knowing the storage technology, and you want to test that logic against an in-memory implementation.",
+  "analogies": [
+    {
+      "title": "Library circulation desk",
+      "text": "You ask for a book by title or author (find by domain criterion) and hand returns back to the desk (add); where the book lives (stacks, off-site storage, inter-library loan) is the desk's business.",
+      "breaks": "A desk hands you the one physical copy; a repository usually hands you a fresh object built from stored data."
+    },
+    {
+      "title": "Valet parking",
+      "text": "You give your car and get a ticket (id), and later get the car back by the ticket; you never learn which level or bay it was parked in.",
+      "breaks": "A valet keeps exactly your car; a repository may rebuild an equivalent object from rows in several tables."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type User = { id: string; email: string; active: boolean };\n\ninterface UserRepository {\n  get(id: string): Promise<User | undefined>;\n  findByEmail(email: string): Promise<User | undefined>;\n  save(user: User): Promise<void>;\n}\n\n// One implementation; a SQL or HTTP one would expose the same interface.\nclass InMemoryUserRepository implements UserRepository {\n  private rows = new Map<string, User>();\n\n  async get(id: string) {\n    const row = this.rows.get(id);\n    return row && { ...row }; // callers get a copy, not the stored row\n  }\n  async findByEmail(email: string) {\n    for (const row of this.rows.values()) {\n      if (row.email === email.toLowerCase()) return { ...row };\n    }\n    return undefined;\n  }\n  async save(user: User) {\n    this.rows.set(user.id, { ...user, email: user.email.toLowerCase() });\n  }\n}\n\n// Domain code sees only the interface.\nasync function deactivate(repo: UserRepository, email: string) {\n  const user = await repo.findByEmail(email);\n  if (!user) return false;\n  await repo.save({ ...user, active: false });\n  return true;\n}",
+      "check": "const repo = new InMemoryUserRepository();\nawait repo.save({ id: \"u1\", email: \"Ann@Example.org\", active: true });\nif (!(await deactivate(repo, \"ann@example.org\"))) throw new Error(\"not found\");\nconst u = await repo.get(\"u1\");\nif (!u || u.active) throw new Error(\"not saved\");\nu.active = true;\nif ((await repo.get(\"u1\"))!.active) throw new Error(\"leaked internal row\");\nif (await deactivate(repo, \"nobody@x.org\")) throw new Error(\"phantom\");"
+    },
+    {
+      "language": "python",
+      "code": "import sqlite3\nfrom dataclasses import dataclass\nfrom typing import Protocol\n\n\n@dataclass\nclass User:\n    id: str\n    email: str\n\n\nclass UserRepository(Protocol):\n    def get(self, user_id: str) -> User | None: ...\n    def add(self, user: User) -> None: ...\n\n\nclass SqliteUserRepository:\n    def __init__(self, conn: sqlite3.Connection) -> None:\n        self.conn = conn\n        conn.execute(\"CREATE TABLE IF NOT EXISTS users\"\n                     \" (id TEXT PRIMARY KEY, email TEXT)\")\n\n    def get(self, user_id: str) -> User | None:\n        row = self.conn.execute(\n            \"SELECT id, email FROM users WHERE id = ?\", (user_id,)\n        ).fetchone()\n        return User(*row) if row else None\n\n    def add(self, user: User) -> None:\n        self.conn.execute(\"INSERT OR REPLACE INTO users VALUES (?, ?)\",\n                          (user.id, user.email))\n\n\ndef rename_email(repo: UserRepository, user_id: str, email: str) -> None:\n    user = repo.get(user_id)\n    if user is None:\n        raise KeyError(user_id)\n    user.email = email\n    repo.add(user)",
+      "check": "repo = SqliteUserRepository(sqlite3.connect(\":memory:\"))\nrepo.add(User(\"u1\", \"a@x.org\"))\nrename_email(repo, \"u1\", \"b@x.org\")\nassert repo.get(\"u1\") == User(\"u1\", \"b@x.org\")\nassert repo.get(\"nope\") is None"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Spring Data",
+      "where": "Interfaces extending CrudRepository or JpaRepository get implementations generated at run time, including query methods derived from names like findByEmail."
+    },
+    {
+      "system": "Doctrine ORM",
+      "where": "EntityManager::getRepository returns an EntityRepository per entity class with find, findBy and findOneBy."
+    },
+    {
+      "system": "Entity Framework Core",
+      "where": "A DbSet<TEntity> on a DbContext acts as a repository for one entity type, and the DbContext as the unit of work that saves them together."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "interface",
+      "role": "The collection-like contract that domain code depends on."
+    },
+    {
+      "id": "map",
+      "role": "Backs the in-memory implementation used in tests."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "Domain logic can be unit-tested against an in-memory repository with no database.",
+    "Storage technology can change (SQL to a document store, a cache added) behind the interface without touching domain code.",
+    "Queries are named in domain terms (findOverdueInvoices), so persistence details do not leak into business rules."
+  ],
+  "disadvantages": [
+    "Hides query cost: a loop over repo.get can issue one database query per item (the N+1 problem).",
+    "Over a full ORM it often adds a layer that only forwards calls.",
+    "Each new query need adds a method, and generic find(criteria) methods leak storage concepts back in."
+  ],
+  "often_used_with": [
+    {
+      "id": "dependency-injection",
+      "why": "The repository interface is injected into services, so tests pass an in-memory one and production a database one."
+    },
+    {
+      "id": "cache-aside",
+      "why": "A caching repository wraps the storage one and applies cache-aside behind the same interface."
+    },
+    {
+      "id": "event-sourcing",
+      "why": "An event-sourced repository loads an aggregate by replaying its events and saves it by appending new ones."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "facade",
+      "difference": "A facade simplifies a whole subsystem behind one interface; a repository specifically presents persisted objects of one type as a collection."
+    },
+    {
+      "id": "cache-aside",
+      "difference": "Cache-aside is a policy for when to read and invalidate a cache; a repository is the seam behind which such a policy, or none, can live."
+    }
+  ]
+}

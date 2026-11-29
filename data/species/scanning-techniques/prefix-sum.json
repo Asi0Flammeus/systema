@@ -1,0 +1,118 @@
+{
+  "id": "prefix-sum",
+  "name": "Prefix sum",
+  "aliases": [
+    "cumulative sum",
+    "scan",
+    "inclusive scan",
+    "running total"
+  ],
+  "family": "scanning-techniques",
+  "level": "pattern",
+  "tags": [
+    "technique",
+    "scanning"
+  ],
+  "definition": "Precomputes, in one pass, an array P where P[i] is the sum (or any associative combination) of the first i elements, so that the sum of any range a[l..r) is then P[r] - P[l] in O(1). With P[0] = 0 it is an exclusive scan; P[i] including a[i] is an inclusive scan.",
+  "diagnosis": "One O(n) pass buys O(1) answers for arbitrary range queries, because a range is the difference of two prefixes; it needs an inverse (subtraction) and the data must not change, or every later prefix must be updated.",
+  "choose_when": "Many range-sum or range-count queries hit a static array, or you need offsets where variable-sized chunks begin (counting sort, packing, parallel compaction).",
+  "analogies": [
+    {
+      "title": "Odometer readings",
+      "text": "Writing down the odometer at every town lets you know the distance between any two towns by subtracting their readings, without re-adding the legs between them.",
+      "breaks": "The odometer only grows; prefix sums of negative values go up and down, and the subtraction still works."
+    },
+    {
+      "title": "Page numbers in a book",
+      "text": "Page numbers are running totals of pages; chapter 7 runs from its first page number to chapter 8's, and its length is the difference.",
+      "breaks": "A book is fixed once printed; inserting a page changes every later number, as an update does to the prefix array."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// p[i] = a[0] + ... + a[i - 1]; p[0] = 0 (exclusive scan)\nfunction prefixSums(a: readonly number[]): number[] {\n  const p = [0];\n  for (const x of a) p.push(p[p.length - 1] + x);\n  return p;\n}\n\n// Sum of a[l..r), half-open, in O(1).\nconst rangeSum = (p: number[], l: number, r: number) => p[r] - p[l];\n\n// Count subarrays summing to k: seek earlier prefixes equal to p - k.\nfunction countSubarrays(a: readonly number[], k: number): number {\n  const seen = new Map<number, number>([[0, 1]]);\n  let p = 0;\n  let count = 0;\n  for (const x of a) {\n    p += x;\n    count += seen.get(p - k) ?? 0;\n    seen.set(p, (seen.get(p) ?? 0) + 1);\n  }\n  return count;\n}\n\nconst sales = [5, 3, 8, 2, 7, 1];\nconst p = prefixSums(sales);      // [0, 5, 8, 16, 18, 25, 26]\nconst midweek = rangeSum(p, 2, 5); // 8 + 2 + 7 = 17",
+      "check": "if (p.join() !== '0,5,8,16,18,25,26') throw new Error('p ' + p);\nif (midweek !== 17) throw new Error('range');\nif (countSubarrays([1, -1, 0], 0) !== 3) throw new Error('count ' + countSubarrays([1, -1, 0], 0));\nif (countSubarrays([1, 2, 3], 3) !== 2) throw new Error('count 2');"
+    },
+    {
+      "language": "python",
+      "code": "from itertools import accumulate\n\nsales = [5, 3, 8, 2, 7, 1]\np = [0, *accumulate(sales)]  # [0, 5, 8, 16, 18, 25, 26]\n\n\ndef range_sum(l: int, r: int) -> int:\n    return p[r] - p[l]  # sum of sales[l:r]\n\n\n# 2-D prefix sums (summed-area table): any rectangle in O(1).\ndef summed_area(grid: list[list[int]]) -> list[list[int]]:\n    h, w = len(grid), len(grid[0])\n    s = [[0] * (w + 1) for _ in range(h + 1)]\n    for y in range(h):\n        for x in range(w):\n            s[y + 1][x + 1] = (grid[y][x] + s[y][x + 1]\n                               + s[y + 1][x] - s[y][x])\n    return s\n\n\ndef rect_sum(s, y0: int, x0: int, y1: int, x1: int) -> int:\n    return s[y1][x1] - s[y0][x1] - s[y1][x0] + s[y0][x0]",
+      "check": "assert p == [0, 5, 8, 16, 18, 25, 26]\nassert range_sum(2, 5) == 17 and range_sum(0, 6) == sum(sales)\ng = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]\ns = summed_area(g)\nassert rect_sum(s, 1, 1, 3, 3) == 5 + 6 + 8 + 9\nassert rect_sum(s, 0, 0, 3, 3) == 45"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "OpenCV",
+      "where": "cv::integral computes the integral image (2-D prefix sums) that Viola-Jones Haar cascades use to sum any rectangle with four lookups."
+    },
+    {
+      "system": "C++",
+      "where": "std::partial_sum, std::inclusive_scan and std::exclusive_scan in <numeric>; the scan variants accept parallel execution policies."
+    },
+    {
+      "system": "NVIDIA CUB",
+      "where": "cub::DeviceScan::InclusiveSum and ExclusiveSum run parallel prefix sums on the GPU, the building block of stream compaction and radix sort."
+    },
+    {
+      "system": "NumPy",
+      "where": "np.cumsum returns the inclusive running sum of an array along an axis."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Holds the n + 1 prefix values, read by index."
+    },
+    {
+      "term": "associative operation with inverse",
+      "role": "Addition (or XOR, or counts) combines elements; subtraction recovers a range from two prefixes."
+    }
+  ],
+  "operations": [
+    {
+      "name": "build",
+      "time": "O(n)",
+      "space": "O(n)"
+    },
+    {
+      "name": "range sum",
+      "time": "O(1)"
+    },
+    {
+      "name": "point update",
+      "time": "O(n)",
+      "note": "Every later prefix changes; a Fenwick tree makes both update and query O(log n)."
+    }
+  ],
+  "space": "O(n) for the prefix array",
+  "advantages": [
+    "O(1) range queries after O(n) preprocessing: q queries cost O(n + q) instead of O(nq).",
+    "Extends to 2-D and higher (summed-area tables) with O(1) box queries.",
+    "Parallelises: a scan of n elements runs in O(log n) steps on n processors (Blelloch scan)."
+  ],
+  "disadvantages": [
+    "Static: one point update costs O(n) to repair the prefixes.",
+    "Needs an invertible operation; range minimum or maximum cannot be recovered by subtracting prefixes (use a sparse table or segment tree).",
+    "Large prefixes can overflow fixed-width integers even when every range sum fits."
+  ],
+  "often_used_with": [
+    {
+      "id": "counting-sort",
+      "why": "Counting sort turns per-key counts into output offsets with an exclusive prefix sum."
+    },
+    {
+      "id": "map",
+      "why": "A hash map from prefix value to count finds subarrays with a given sum in one pass."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "fenwick-tree",
+      "difference": "A Fenwick tree stores partial prefix sums so that both updates and prefix queries cost O(log n); a plain prefix array answers in O(1) but costs O(n) per update."
+    },
+    {
+      "id": "sliding-window",
+      "difference": "A sliding window updates one aggregate as a fixed or monotone range moves; a prefix sum answers arbitrary ranges in any order after one precomputation."
+    }
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "id": "b-tree",
+  "name": "B-tree",
+  "aliases": [
+    "balanced multiway search tree"
+  ],
+  "family": "search-trees",
+  "level": "concrete",
+  "definition": "A search tree whose nodes hold between t - 1 and 2t - 1 sorted keys (minimum degree t, the root may hold fewer) and, if internal, one more child than keys; keys and their values live in every node, and all leaves are at the same depth. It grows only at the root, by splitting a full node and pushing its middle key up.",
+  "diagnosis": "Many keys per node with every leaf at the same depth, and values stored in internal nodes too; height is about log_t n, so one node (a disk page) is read per level.",
+  "choose_when": "Your sorted index lives on disk or in a cache-sensitive memory hierarchy, and each node read should bring in a whole page of keys.",
+  "analogies": [
+    {
+      "title": "Encyclopedia index volumes",
+      "text": "The first volume's spine lists ranges ('Aa to Bo', 'Bo to Cu'), each leading to a volume with finer ranges, until you reach the entry itself. Every lookup opens the same small number of volumes, because every branch is equally deep.",
+      "breaks": "In a B-tree a range heading can itself be an entry with its content; that is exactly what the B+ tree forbids."
+    },
+    {
+      "title": "Filing cabinet drawers that split",
+      "text": "Each drawer holds a bounded number of folders in order. When a drawer overflows, it is split in two and the folder at the split point is moved up to label the boundary in the drawer above.",
+      "breaks": "An office adds cabinets sideways; a B-tree also adds a whole new top level when the root drawer overflows."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "const T = 3; // minimum degree: a node holds T - 1 to 2T - 1 keys\n\ntype BNode = { keys: number[]; kids: BNode[] }; // leaf: kids = []\n\nfunction search(n: BNode, k: number): boolean {\n  let i = 0;\n  while (i < n.keys.length && k > n.keys[i]) i++;\n  if (n.keys[i] === k) return true;\n  return n.kids.length > 0 && search(n.kids[i], k);\n}\n\n// Split the full child i of p: its middle key moves up into p.\nfunction splitChild(p: BNode, i: number): void {\n  const full = p.kids[i];\n  const right: BNode = {\n    keys: full.keys.splice(T),\n    kids: full.kids.length > 0 ? full.kids.splice(T) : [],\n  };\n  p.keys.splice(i, 0, full.keys.pop()!);\n  p.kids.splice(i + 1, 0, right);\n}\n\nclass BTree {\n  root: BNode = { keys: [], kids: [] };\n\n  // One pass down: split every full node before entering it.\n  insert(k: number): void {\n    if (this.root.keys.length === 2 * T - 1) {\n      this.root = { keys: [], kids: [this.root] };\n      splitChild(this.root, 0); // the only way the tree gets taller\n    }\n    let n = this.root;\n    for (;;) {\n      let i = 0;\n      while (i < n.keys.length && k > n.keys[i]) i++;\n      if (n.keys[i] === k) return;\n      if (n.kids.length === 0) {\n        n.keys.splice(i, 0, k);\n        return;\n      }\n      if (n.kids[i].keys.length === 2 * T - 1) {\n        splitChild(n, i);\n        if (n.keys[i] === k) return;\n        if (k > n.keys[i]) i++;\n      }\n      n = n.kids[i];\n    }\n  }\n}",
+      "check": "const tree = new BTree();\nfor (let i = 0; i < 500; i++) tree.insert((i * 7919) % 500 + 1);\ntree.insert(42);\nconst keys: number[] = [];\nconst depths = new Set<number>();\nconst walk = (n: BNode, d: number, isRoot: boolean): void => {\n  if (n.keys.length > 2 * T - 1) throw new Error(\"overfull\");\n  if (!isRoot && n.keys.length < T - 1) throw new Error(\"underfull\");\n  if (n.kids.length === 0) depths.add(d);\n  else if (n.kids.length !== n.keys.length + 1) throw new Error(\"fanout\");\n  n.keys.forEach((k, i) => {\n    if (n.kids.length) walk(n.kids[i], d + 1, false);\n    keys.push(k);\n  });\n  if (n.kids.length) walk(n.kids[n.keys.length], d + 1, false);\n};\nwalk(tree.root, 0, true);\nif (depths.size !== 1) throw new Error(\"leaves at different depths\");\nif (keys.join() !== Array.from({ length: 500 }, (_, i) => i + 1).join()) {\n  throw new Error(\"in-order\");\n}\nif (!search(tree.root, 250) || search(tree.root, 501)) throw new Error(\"find\");",
+      "note": "Deletion (borrow from a sibling or merge two minimal nodes) is the mirror of the split and is omitted."
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass, field\n\nT = 3  # minimum degree: a node holds T - 1 to 2T - 1 keys\n\n\n@dataclass\nclass BNode:\n    keys: list[int] = field(default_factory=list)\n    kids: list[\"BNode\"] = field(default_factory=list)  # [] for a leaf\n\n\ndef search(n: BNode, k: int) -> bool:\n    i = 0\n    while i < len(n.keys) and k > n.keys[i]:\n        i += 1\n    if i < len(n.keys) and n.keys[i] == k:\n        return True\n    return bool(n.kids) and search(n.kids[i], k)\n\n\ndef split_child(p: BNode, i: int) -> None:\n    full = p.kids[i]\n    right = BNode(full.keys[T:], full.kids[T:])\n    p.keys.insert(i, full.keys[T - 1])  # the middle key moves up\n    p.kids.insert(i + 1, right)\n    del full.keys[T - 1:], full.kids[T:]\n\n\ndef insert(root: BNode, k: int) -> BNode:\n    if len(root.keys) == 2 * T - 1:\n        root = BNode([], [root])\n        split_child(root, 0)  # the only way the tree gets taller\n    n = root\n    while True:\n        i = 0\n        while i < len(n.keys) and k > n.keys[i]:\n            i += 1\n        if i < len(n.keys) and n.keys[i] == k:\n            return root\n        if not n.kids:\n            n.keys.insert(i, k)\n            return root\n        if len(n.kids[i].keys) == 2 * T - 1:\n            split_child(n, i)\n            if n.keys[i] == k:\n                return root\n            if k > n.keys[i]:\n                i += 1\n        n = n.kids[i]",
+      "check": "root = BNode()\nfor i in range(500):\n    root = insert(root, (i * 7919) % 500 + 1)\nroot = insert(root, 42)\nkeys, depths = [], set()\n\n\ndef walk(n, d, is_root):\n    assert len(n.keys) <= 2 * T - 1 and (is_root or len(n.keys) >= T - 1)\n    if not n.kids:\n        depths.add(d)\n        keys.extend(n.keys)\n        return\n    assert len(n.kids) == len(n.keys) + 1\n    for i, k in enumerate(n.keys):\n        walk(n.kids[i], d + 1, False)\n        keys.append(k)\n    walk(n.kids[-1], d + 1, False)\n\n\nwalk(root, 0, True)\nassert len(depths) == 1 and keys == list(range(1, 501))\nassert search(root, 250) and not search(root, 501)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Rust",
+      "where": "std::collections::BTreeMap and BTreeSet are B-trees (B = 6: nodes hold 5 to 11 keys) with values stored in every node, internal ones included."
+    },
+    {
+      "system": "SQLite",
+      "where": "Index b-trees in the database file store keys in interior pages as well as leaves, unlike its table b-trees, which keep row data only in leaves."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The sorted keys of one node, and its child pointers, sit in small arrays (one disk page)."
+    },
+    {
+      "id": "pointer",
+      "role": "Links from an internal node to its children (page numbers on disk)."
+    },
+    {
+      "id": "binary-search",
+      "role": "Finds the key or the child slot inside one node."
+    }
+  ],
+  "operations": [
+    {
+      "name": "search",
+      "time": "O(log n)",
+      "note": "About log_t n node reads, each an O(log t) search inside the node."
+    },
+    {
+      "name": "insert",
+      "time": "O(log n)",
+      "note": "Splits at most one node per level on the way down."
+    },
+    {
+      "name": "delete",
+      "time": "O(log n)",
+      "note": "Borrows from or merges with a sibling to keep at least t - 1 keys."
+    },
+    {
+      "name": "range scan of k keys",
+      "time": "O(log n + k)",
+      "note": "In-order traversal climbs back up through internal nodes."
+    }
+  ],
+  "space": "O(n); nodes are at least half full except the root",
+  "advantages": [
+    "Height about log_t n: a B-tree of a billion keys with t = 500 is four levels deep, so a lookup reads four pages.",
+    "Keys of one node are contiguous, so a node is one cache line run or one disk read.",
+    "All leaves at the same depth: worst-case and average cost are the same."
+  ],
+  "disadvantages": [
+    "Inserting into a node shifts up to 2t - 1 keys, which is wasted work for small in-memory sets.",
+    "Values in internal nodes lower the fanout per page and make range scans climb through internal nodes, which is why databases prefer the B+ tree.",
+    "Split and merge logic, with concurrency control on top, is far more code than a binary tree."
+  ],
+  "often_used_with": [
+    {
+      "id": "write-ahead-log",
+      "why": "Databases log each page change before writing the B-tree page, so a crash mid-split can be repaired."
+    },
+    {
+      "id": "binary-search",
+      "why": "Each node is searched with binary search over its sorted keys."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "b-plus-tree",
+      "difference": "A B-tree stores values in every node; a B+ tree stores values only in leaves, keeps copies of keys as separators in internal nodes, and links the leaves for scans."
+    },
+    {
+      "id": "binary-search-tree",
+      "difference": "The B in B-tree is not 'binary': a B-tree node holds up to 2t - 1 keys and 2t children, and all leaves share one depth."
+    }
+  ]
+}

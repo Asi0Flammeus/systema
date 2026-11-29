@@ -1,0 +1,129 @@
+{
+  "id": "trie",
+  "name": "Trie",
+  "aliases": [
+    "prefix tree",
+    "digital tree"
+  ],
+  "family": "string-indexes",
+  "level": "concrete",
+  "tags": [
+    "string"
+  ],
+  "definition": "A rooted tree for a set of strings in which each edge is labelled with one character and each node stands for the prefix spelled by the path from the root; a flag on the node marks that a stored key ends there. Keys sharing a prefix share the nodes of that prefix.",
+  "diagnosis": "Exactly one character per edge and no key stored in any node: a node's position is its prefix, so lookup costs O(length of the key) regardless of how many keys are stored, and all keys with a prefix sit under one node.",
+  "choose_when": "You need prefix queries over a set of strings (autocomplete, longest prefix match, many-pattern matching) and the alphabet is small or the key set is dense.",
+  "analogies": [
+    {
+      "title": "Phone tree menu",
+      "text": "Each digit you press (edge) moves you one menu deeper, and the menu you are in is determined only by the digits pressed so far (the prefix). Some menus are also destinations (end flag) while still offering further options.",
+      "breaks": "A phone menu has a few options per level; a trie over Unicode text may branch on thousands of possible characters."
+    },
+    {
+      "title": "Thumb-indexed dictionary drilled down",
+      "text": "Open at the 'c' tab, then the 'ca' pages, then the 'cat' column: each step narrows to the words with a longer shared start. Every word beginning with 'ca' is inside the section you reached.",
+      "breaks": "A dictionary prints each word in full; a trie stores each shared prefix only once."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class TrieNode {\n  kids = new Map<string, TrieNode>(); // one edge per character\n  end = false; // a stored key ends at this node\n}\n\nclass Trie {\n  private root = new TrieNode();\n\n  insert(word: string): void {\n    let n = this.root;\n    for (const ch of word) {\n      let next = n.kids.get(ch);\n      if (!next) n.kids.set(ch, (next = new TrieNode()));\n      n = next;\n    }\n    n.end = true;\n  }\n\n  private walk(prefix: string): TrieNode | undefined {\n    let n: TrieNode | undefined = this.root;\n    for (const ch of prefix) {\n      n = n.kids.get(ch);\n      if (!n) return undefined;\n    }\n    return n;\n  }\n\n  has(word: string): boolean {\n    return this.walk(word)?.end ?? false;\n  }\n\n  // Every stored key that starts with prefix, in sorted order.\n  withPrefix(prefix: string): string[] {\n    const out: string[] = [];\n    const visit = (n: TrieNode, path: string): void => {\n      if (n.end) out.push(path);\n      const edges = [...n.kids].sort(([a], [b]) => (a < b ? -1 : 1));\n      for (const [ch, kid] of edges) visit(kid, path + ch);\n    };\n    const start = this.walk(prefix);\n    if (start) visit(start, prefix);\n    return out;\n  }\n}",
+      "check": "const t = new Trie();\nfor (const w of [\"car\", \"cart\", \"care\", \"cat\", \"dog\", \"do\"]) t.insert(w);\nif (!t.has(\"car\") || !t.has(\"do\")) throw new Error(\"has\");\nif (t.has(\"ca\") || t.has(\"cars\") || t.has(\"\")) throw new Error(\"phantom\");\nif (t.withPrefix(\"car\").join() !== \"car,care,cart\") throw new Error(\"pfx\");\nif (t.withPrefix(\"d\").join() !== \"do,dog\") throw new Error(\"d\");\nif (t.withPrefix(\"x\").length !== 0) throw new Error(\"x\");\nif (t.withPrefix(\"\").length !== 6) throw new Error(\"all\");"
+    },
+    {
+      "language": "python",
+      "code": "from typing import Iterator\n\nEND = \"\"  # marker key: a stored word ends at this node\n\n\nclass Trie:\n    def __init__(self) -> None:\n        self.root: dict = {}  # char -> child dict\n\n    def insert(self, word: str) -> None:\n        node = self.root\n        for ch in word:\n            node = node.setdefault(ch, {})\n        node[END] = True\n\n    def _walk(self, prefix: str) -> dict | None:\n        node = self.root\n        for ch in prefix:\n            node = node.get(ch)\n            if node is None:\n                return None\n        return node\n\n    def __contains__(self, word: str) -> bool:\n        node = self._walk(word)\n        return node is not None and END in node\n\n    def with_prefix(self, prefix: str) -> Iterator[str]:\n        start = self._walk(prefix)\n        stack = [(start, prefix)] if start is not None else []\n        while stack:\n            node, path = stack.pop()\n            if END in node:\n                yield path\n            for ch in sorted((c for c in node if c != END), reverse=True):\n                stack.append((node[ch], path + ch))",
+      "check": "t = Trie()\nfor w in [\"car\", \"cart\", \"care\", \"cat\", \"dog\", \"do\"]:\n    t.insert(w)\nassert \"car\" in t and \"do\" in t\nassert \"ca\" not in t and \"cars\" not in t and \"\" not in t\nassert list(t.with_prefix(\"car\")) == [\"car\", \"care\", \"cart\"]\nassert list(t.with_prefix(\"d\")) == [\"do\", \"dog\"]\nassert list(t.with_prefix(\"x\")) == []\nassert len(list(t.with_prefix(\"\"))) == 6"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "GNU grep",
+      "where": "kwset.c, used for fixed-string patterns (grep -F and the literal parts of regexes), builds a trie of all keywords and searches with Commentz-Walter or Aho-Corasick over it."
+    },
+    {
+      "system": "Aho-Corasick matchers",
+      "where": "The automaton behind multi-pattern scanners (Snort-style IDS rule matching, Rust's aho-corasick crate used by ripgrep) is a trie of the patterns plus failure links."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "pointer",
+      "role": "Each node points to one child per next character."
+    },
+    {
+      "id": "code-unit",
+      "role": "The label of one edge: a byte, a UTF-16 unit, or a code point."
+    },
+    {
+      "id": "boolean",
+      "role": "The end-of-key flag that separates stored keys from mere prefixes."
+    },
+    {
+      "id": "map",
+      "role": "The child table of a node, from character to child (an array of size sigma or a hash map)."
+    }
+  ],
+  "operations": [
+    {
+      "name": "insert",
+      "time": "O(L)",
+      "note": "L is the key length; O(L log sigma) if children are kept in a sorted structure."
+    },
+    {
+      "name": "lookup",
+      "time": "O(L)",
+      "note": "Independent of the number of stored keys."
+    },
+    {
+      "name": "delete",
+      "time": "O(L)",
+      "note": "Clear the end flag, then prune childless nodes upward."
+    },
+    {
+      "name": "list keys with a prefix",
+      "time": "O(P + K)",
+      "note": "P is the prefix length, K the total size of the subtree below it."
+    },
+    {
+      "name": "longest stored prefix of a string",
+      "time": "O(L)"
+    }
+  ],
+  "space": "O(N sigma) for N total characters with array children, O(N) with hash or sorted children",
+  "advantages": [
+    "Lookup time depends on key length, not on the number of keys, and needs no hashing of the whole key.",
+    "All keys with a given prefix are one subtree, so autocomplete and longest-prefix match are a single descent.",
+    "Ordered traversal of children yields keys in lexicographic order."
+  ],
+  "disadvantages": [
+    "One node per character: a set of long, dissimilar keys uses many times the memory of the strings themselves.",
+    "Chains of single-child nodes waste a pointer chase per character; a radix tree collapses them.",
+    "Array children cost sigma pointers per node; hash-map children cost a hash per character."
+  ],
+  "often_used_with": [
+    {
+      "id": "knuth-morris-pratt",
+      "why": "Aho-Corasick generalizes the KMP failure function from one pattern to a trie of many patterns."
+    },
+    {
+      "id": "depth-first-search",
+      "why": "Listing all keys under a prefix is a depth-first traversal of that subtree."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "radix-tree",
+      "difference": "A trie labels each edge with exactly one character; a radix tree merges every chain of single-child nodes into one edge labelled with a whole substring."
+    },
+    {
+      "id": "hash-array-mapped-trie",
+      "difference": "A HAMT is a trie over the bits of a key's hash, giving a map without key order or prefix queries; a trie branches on the key's own characters."
+    },
+    {
+      "id": "binary-search-tree",
+      "difference": "A BST compares whole keys at each node and costs O(L log n); a trie examines one character per level and costs O(L)."
+    }
+  ]
+}

@@ -1,0 +1,121 @@
+{
+  "id": "null",
+  "name": "Null",
+  "aliases": [
+    "null pointer",
+    "nil",
+    "NULL",
+    "nullptr"
+  ],
+  "family": "reference-atoms",
+  "level": "primitive",
+  "definition": "The reserved pointer value that refers to no object. In C and on every mainstream platform it is the all-zero address, and dereferencing it traps because the operating system never maps the page at address 0; managed languages expose the same idea as null or nil.",
+  "diagnosis": "It is a value of the pointer type that must not be dereferenced: absence lives inside the pointer type itself, so every use needs a test, whereas an option makes absence a separate alternative that the type checker forces you to handle.",
+  "choose_when": "A pointer field must be able to say \"no target\" at no extra space cost: the end of a linked list, a missing child in a tree, an optional out parameter in a C API.",
+  "analogies": [
+    {
+      "title": "A blank address card",
+      "text": "The card has the same shape as every other address card and fits the same slot in the file box, but it names no house. Anyone who tries to drive to it gets nowhere; the only safe move is to check for blankness first.",
+      "breaks": "A blank card is visibly blank; nothing in a C pointer's type warns that it may be null."
+    },
+    {
+      "title": "The end of a treasure hunt",
+      "text": "Each clue says where the next one is hidden, and the last clue says \"there is no next clue\". Null is that last clue: the hunt (a list traversal) stops when it reads it."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type ListNode = { value: number; next: ListNode | null };\n\n// null ends the chain: \"no next node\".\nconst list: ListNode = {\n  value: 1,\n  next: { value: 2, next: { value: 3, next: null } },\n};\n\nfunction sum(node: ListNode | null): number {\n  let total = 0;\n  while (node !== null) {\n    total += node.value; // strictNullChecks demands the test above\n    node = node.next;\n  }\n  return total;\n}\n\n// ?. stops at null, ?? replaces it.\nconst third = list.next?.next?.value ?? -1; // 3\nconst missing = list.next?.next?.next?.value ?? -1; // -1\n\n// A historical quirk: typeof null is \"object\".\nconst quirk = typeof null; // \"object\"",
+      "check": "if (sum(list) !== 6 || sum(null) !== 0) throw new Error('sum');\nif (third !== 3 || missing !== -1) throw new Error('optional chaining');\nif (quirk !== 'object') throw new Error('typeof null');\nlet threw = false;\ntry {\n  const n: ListNode | null = list.next!.next!.next;\n  (n as unknown as ListNode).value;\n} catch (e) {\n  threw = e instanceof TypeError;\n}\nif (!threw) throw new Error('dereferencing null should throw');"
+    },
+    {
+      "language": "python",
+      "code": "import ctypes\nfrom typing import Optional\n\n\nclass Node:\n    def __init__(self, value: int, nxt: \"Optional[Node]\" = None):\n        self.value = value\n        self.next = nxt  # None: no next node\n\n\ndef length(node: Optional[Node]) -> int:\n    count = 0\n    while node is not None:\n        count += 1\n        node = node.next\n    return count\n\n\nchain = Node(1, Node(2, Node(3)))\n\n# A real null pointer: address 0, false in a boolean context.\nnull = ctypes.POINTER(ctypes.c_int)()\nis_null = not null  # True\ntry:\n    null.contents\n    dereferenced = True\nexcept ValueError:  # \"NULL pointer access\"\n    dereferenced = False",
+      "check": "assert length(chain) == 3 and length(None) == 0\nassert is_null and not dereferenced\nassert ctypes.cast(null, ctypes.c_void_p).value is None\nassert ctypes.c_void_p(0).value is None",
+      "note": "ctypes reports the address of a null pointer as None, Python's own absent value."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C and C++",
+      "where": "NULL (C) and nullptr (C++11, C23) are the null pointer constant; dereferencing one is undefined behaviour."
+    },
+    {
+      "system": "Linux",
+      "where": "vm.mmap_min_addr stops user processes from mapping the lowest pages, so a null dereference faults instead of reading attacker-placed data."
+    },
+    {
+      "system": "Java",
+      "where": "Any reference may be null; using it throws NullPointerException, whose message names the null expression since Java 15 (helpful NullPointerExceptions, JEP 358)."
+    },
+    {
+      "system": "Rust",
+      "where": "Safe references are never null; Option<&T> uses the null pattern to represent None, so it is still one pointer wide."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "pointer",
+      "role": "Null is the one reserved value of the pointer type, address 0 on mainstream platforms."
+    }
+  ],
+  "operations": [
+    {
+      "name": "test for null",
+      "time": "O(1)",
+      "note": "One comparison with 0."
+    }
+  ],
+  "space": "The size of a pointer; it costs no extra space beyond the pointer field",
+  "bit_layout": {
+    "width_bits": 64,
+    "width_note": "As wide as a pointer: 64 bits on x86-64 and ARM64, 32 on 32-bit targets. C only requires that it compare unequal to every object's address; mainstream ABIs all use 0.",
+    "fields": [
+      {
+        "name": "address",
+        "bits": 64,
+        "meaning": "All zeros: an address that no object may occupy."
+      }
+    ],
+    "example": {
+      "value": "NULL on x86-64",
+      "bits": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "advantages": [
+    "Zero space cost: absence is encoded inside the pointer, with no flag next to it.",
+    "One comparison tests it, and on mainstream systems a forgotten test traps at once instead of corrupting memory.",
+    "Universal convention across C APIs, kernels and file formats for \"no object\"."
+  ],
+  "disadvantages": [
+    "In C, C++ and Java the type T * or T does not say whether null is allowed, so the check is either everywhere or missing somewhere.",
+    "A missed check fails at run time, far from where the null was produced.",
+    "Its meaning is ambiguous: not found, not yet initialised, and deliberately empty all look the same.",
+    "In C, dereferencing it is undefined behaviour, so an optimiser may delete a later null check it judges unreachable."
+  ],
+  "often_used_with": [
+    {
+      "id": "singly-linked-list",
+      "why": "The last node's next pointer is null, which is how traversal knows to stop."
+    },
+    {
+      "id": "binary-search-tree",
+      "why": "A missing left or right child is a null pointer; insertion replaces one null with a new node."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "option",
+      "difference": "An option is a sum type, T or nothing, whose absence the compiler forces you to handle; null is a value hidden inside the pointer type that nothing forces you to test."
+    },
+    {
+      "id": "unit",
+      "difference": "Unit is a whole type with one value that carries no information; null is one value among the many of a pointer type. Python's None plays both roles, which feeds the confusion."
+    },
+    {
+      "id": "pointer",
+      "difference": "A pointer names a location to dereference; null is the one pointer value that names none."
+    }
+  ]
+}

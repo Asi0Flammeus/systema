@@ -1,0 +1,105 @@
+{
+  "id": "rabin-karp",
+  "name": "Rabin-Karp",
+  "aliases": [
+    "Karp-Rabin",
+    "rolling hash search"
+  ],
+  "family": "string-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "string"
+  ],
+  "definition": "Finds occurrences of a pattern in a text by comparing a hash of the pattern with a rolling hash of each text window of the same length, updated in O(1) per shift by removing the outgoing character and adding the incoming one. Windows whose hash matches are verified character by character.",
+  "diagnosis": "Windows are compared by a polynomial hash that rolls in O(1), not by characters; characters are compared only on a hash hit. Correctness never depends on the hash; speed does: expected O(n + m), worst case O(nm) when many windows collide.",
+  "choose_when": "You search for many patterns of the same length at once (keep their hashes in a set), or need fingerprints of all substrings of a given length, as in plagiarism or duplicate-block detection.",
+  "analogies": [
+    {
+      "title": "Checking a receipt total before reading the items",
+      "text": "Comparing each window's checksum with the pattern's is like comparing a receipt's total with the amount you expect, and only reading the item lines when the totals agree.",
+      "breaks": "Two different baskets can share a total; the line-by-line check is what rules out a coincidence."
+    },
+    {
+      "title": "A moving tally on a conveyor belt",
+      "text": "A worker keeps a running weight of the last five parcels: when a parcel arrives they add its weight and subtract the one that left, never re-weighing all five.",
+      "breaks": "Weight is just a sum; the hash also multiplies by a base so that the order of the characters counts."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function rabinKarp(\n  text: string,\n  p: string,\n  mod = 1_000_000_007,\n): number[] {\n  const m = p.length;\n  const base = 256;\n  const hits: number[] = [];\n  if (m === 0 || m > text.length) return hits;\n  let high = 1; // base^(m-1) % mod, weight of the outgoing character\n  for (let i = 1; i < m; i++) high = (high * base) % mod;\n  let hp = 0;\n  let hw = 0;\n  for (let i = 0; i < m; i++) {\n    hp = (hp * base + p.charCodeAt(i)) % mod;\n    hw = (hw * base + text.charCodeAt(i)) % mod;\n  }\n  for (let i = 0; ; i++) {\n    // a hash hit is only a candidate: verify the characters\n    if (hp === hw && text.startsWith(p, i)) hits.push(i);\n    if (i + m >= text.length) return hits;\n    hw = (hw - text.charCodeAt(i) * high % mod + mod) % mod;\n    hw = (hw * base + text.charCodeAt(i + m)) % mod;\n  }\n}\n\nconst at = rabinKarp('the cat sat on the mat', 'at'); // [5, 9, 20]",
+      "check": "if (at.join() !== '5,9,20') throw new Error('hits ' + at);\nconst naive = (t: string, p: string) => {\n  const r: number[] = [];\n  for (let i = 0; i + p.length <= t.length; i++) if (t.startsWith(p, i)) r.push(i);\n  return r;\n};\nfor (const [t, p] of [['aaaaab', 'aab'], ['abcabc', 'cab'], ['xyz', 'xyz'], ['ab', 'abc']]) {\n  for (const mod of [1_000_000_007, 7]) { // tiny mod forces collisions\n    if (rabinKarp(t, p, mod).join() !== naive(t, p).join()) throw new Error(t + p + mod);\n  }\n}",
+      "note": "Every value stays below 2^53, so plain numbers are exact."
+    },
+    {
+      "language": "python",
+      "code": "def rabin_karp(text: str, p: str, mod: int = 1_000_000_007) -> list[int]:\n    m, base = len(p), 256\n    if m == 0 or m > len(text):\n        return []\n    high = pow(base, m - 1, mod)\n    hp = hw = 0\n    for i in range(m):\n        hp = (hp * base + ord(p[i])) % mod\n        hw = (hw * base + ord(text[i])) % mod\n    hits = []\n    for i in range(len(text) - m + 1):\n        if hp == hw and text[i:i + m] == p:\n            hits.append(i)\n        if i + m < len(text):\n            hw = (hw - ord(text[i]) * high) % mod\n            hw = (hw * base + ord(text[i + m])) % mod\n    return hits\n\n\ndef any_of(text: str, patterns: set[str], m: int) -> list[int]:\n    # Many patterns of length m in one pass: one hash set lookup.\n    want = {hash(p) for p in patterns}\n    return [i for i in range(len(text) - m + 1)\n            if hash(text[i:i + m]) in want and text[i:i + m] in patterns]",
+      "check": "assert rabin_karp(\"the cat sat on the mat\", \"at\") == [5, 9, 20]\nfor t, p in [(\"aaaaab\", \"aab\"), (\"abcabc\", \"cab\"), (\"xyz\", \"xyz\")]:\n    want = [i for i in range(len(t) - len(p) + 1) if t.startswith(p, i)]\n    assert rabin_karp(t, p) == want and rabin_karp(t, p, 7) == want\nassert any_of(\"cat dog cow\", {\"dog\", \"cow\"}, 3) == [4, 8]",
+      "note": "any_of slices and hashes each window anew (O(m) each) to show the set lookup; a real one would roll the hash as rabin_karp does."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Go",
+      "where": "strings.Index and bytes.Index fall back to a Rabin-Karp search (IndexRabinKarp in internal/bytealg, multiplier PrimeRK = 16777619) when the faster byte scan stops paying off."
+    },
+    {
+      "system": "rsync",
+      "where": "The rsync algorithm slides a rolling weak checksum over the receiver's data, one byte at a time, to find blocks that match the sender's; a strong hash then verifies the candidates."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "string",
+      "role": "Text and pattern, read as character codes."
+    },
+    {
+      "id": "sliding-window",
+      "role": "The hash covers a window of m characters that slides one position per step."
+    },
+    {
+      "term": "polynomial rolling hash",
+      "role": "h = sum of c_i * base^(m-1-i) mod p, updated in O(1) per shift."
+    }
+  ],
+  "operations": [
+    {
+      "name": "search one pattern",
+      "time": "O(n + m)",
+      "note": "Expected, with a random prime modulus; O(nm) worst case when many windows collide."
+    },
+    {
+      "name": "search k patterns of equal length",
+      "time": "O(n + km)",
+      "note": "Expected, using a hash set of pattern hashes."
+    }
+  ],
+  "space": "O(1) for one pattern; O(k) for a set of k pattern hashes",
+  "advantages": [
+    "Extends to many patterns of the same length at the cost of one hash set, with one pass over the text.",
+    "Rolling fingerprints of all length-m substrings are useful beyond search: duplicate detection, plagiarism checks, content-defined chunking.",
+    "O(1) extra memory for a single pattern."
+  ],
+  "disadvantages": [
+    "Worst case O(nm): an adversary who knows a fixed modulus can make every window collide.",
+    "Each step costs a multiply and a modulo, slower than a character comparison, so on single-pattern search it usually loses to KMP or Boyer-Moore.",
+    "Patterns of different lengths need one rolling hash per length."
+  ],
+  "often_used_with": [
+    {
+      "id": "bloom-filter",
+      "why": "Window hashes can be tested against a Bloom filter of many pattern hashes when the exact set is too large."
+    },
+    {
+      "id": "sliding-window",
+      "why": "The rolling hash is a sliding-window aggregate with an O(1) add and remove."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "knuth-morris-pratt",
+      "difference": "KMP is linear in the worst case and handles one pattern; Rabin-Karp is linear in expectation and extends cheaply to many patterns of one length."
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+{
+  "id": "cuckoo-filter",
+  "name": "Cuckoo filter",
+  "aliases": [],
+  "family": "probabilistic-summaries",
+  "level": "concrete",
+  "tags": [
+    "probabilistic"
+  ],
+  "definition": "An approximate set that stores a short fingerprint of each item in one of two candidate buckets of a hash table, each bucket holding b fingerprints (usually 4). The second bucket is the first XOR the hash of the fingerprint, so either bucket can be computed from the other and the fingerprint alone, which lets insertion relocate fingerprints cuckoo-style and lets deletion take one out.",
+  "diagnosis": "Partial-key cuckoo hashing: each item lives as a fingerprint in exactly one of two buckets i1 and i2 = i1 XOR hash(fingerprint). Storing a fingerprint per item, not shared bits, is what makes delete possible and separates it from a Bloom filter.",
+  "choose_when": "You need approximate membership with deletions, at false positive rates below about 3% where it is also smaller than a Bloom filter, and can tolerate inserts failing near full capacity.",
+  "analogies": [
+    {
+      "title": "Coat check with paired hooks",
+      "text": "Each coat gets a short ticket stub (the fingerprint) and two allowed hooks. If both are full, the attendant moves a stub already there to its own other hook, which may displace another, until one lands on a free hook. To ask whether a coat is in, check only its two hooks.",
+      "breaks": "Two coats can carry identical stubs, so 'a matching stub on my hook' only suggests my coat is there."
+    },
+    {
+      "title": "Cuckoo chick in a nest",
+      "text": "A newly arrived egg pushes an occupant out of its nest, and the evicted egg must go to its other possible nest, possibly evicting again; the chain stops when an egg finds room.",
+      "breaks": "After a fixed number of evictions the filter gives up and reports the table as full; real cuckoos do not have a retry budget."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function fnv1a(s: string, seed = 0): number {\n  let h = (2166136261 ^ seed) >>> 0;\n  for (let i = 0; i < s.length; i++) {\n    h ^= s.charCodeAt(i);\n    h = Math.imul(h, 16777619) >>> 0;\n  }\n  return h;\n}\n\nclass CuckooFilter {\n  private buckets: number[][];\n  // n: a power of two, at most 2^24, so XOR stays in range.\n  constructor(private n: number, private slots = 4) {\n    this.buckets = Array.from({ length: n }, () => []);\n  }\n  private alt(i: number, fp: number): number {\n    return (i ^ fnv1a(String(fp))) & (this.n - 1);\n  }\n  private pair(item: string): [number, number, number] {\n    const h = fnv1a(item);\n    const fp = h >>> 24 || 1; // top 8 bits, never 0\n    const i1 = h & (this.n - 1); // low bits\n    return [fp, i1, this.alt(i1, fp)];\n  }\n  add(item: string): boolean {\n    let [fp, i] = this.pair(item);\n    for (let kick = 0; kick < 500; kick++) {\n      for (const j of [i, this.alt(i, fp)]) {\n        if (this.buckets[j].length < this.slots) {\n          this.buckets[j].push(fp);\n          return true;\n        }\n      }\n      const b = this.buckets[i];\n      const victim = kick % this.slots; // real filters pick at random\n      [fp, b[victim]] = [b[victim], fp];\n      i = this.alt(i, fp);\n    }\n    return false; // full: the last evicted fingerprint is lost\n  }\n  mightContain(item: string): boolean {\n    const [fp, i1, i2] = this.pair(item);\n    return this.buckets[i1].includes(fp) || this.buckets[i2].includes(fp);\n  }\n  delete(item: string): boolean {\n    const [fp, i1, i2] = this.pair(item);\n    for (const b of [this.buckets[i1], this.buckets[i2]]) {\n      const at = b.indexOf(fp);\n      if (at >= 0) return b.splice(at, 1).length === 1;\n    }\n    return false;\n  }\n}",
+      "check": "const cf = new CuckooFilter(256);\nfor (let i = 0; i < 900; i++) {\n  if (!cf.add(\"k\" + i)) throw new Error(\"insert failed at \" + i);\n}\nfor (let i = 0; i < 900; i++) {\n  if (!cf.mightContain(\"k\" + i)) throw new Error(\"false negative \" + i);\n}\nfor (let i = 0; i < 450; i++) cf.delete(\"k\" + i);\nfor (let i = 450; i < 900; i++) {\n  if (!cf.mightContain(\"k\" + i)) throw new Error(\"lost by delete \" + i);\n}\nlet still = 0;\nfor (let i = 0; i < 450; i++) if (cf.mightContain(\"k\" + i)) still++;\nif (still > 45) throw new Error(\"deletes had no effect: \" + still);\nlet fp = 0;\nfor (let i = 0; i < 10000; i++) if (cf.mightContain(\"z\" + i)) fp++;\nif (fp > 300) throw new Error(\"false positive rate too high: \" + fp);",
+      "note": "Deleting an item that was never added can take out another item's fingerprint and create a false negative."
+    },
+    {
+      "language": "python",
+      "code": "def fnv1a(data: bytes, seed: int = 0) -> int:\n    h = 0x811C9DC5 ^ seed\n    for b in data:\n        h ^= b\n        h = (h * 0x01000193) & 0xFFFFFFFF\n    return h\n\n\nclass CuckooFilter:\n    def __init__(self, n: int, slots: int = 4) -> None:\n        assert n & (n - 1) == 0, \"n must be a power of two\"\n        self.n, self.slots = n, slots\n        self.buckets: list[list[int]] = [[] for _ in range(n)]\n\n    def _alt(self, i: int, fp: int) -> int:\n        return (i ^ fnv1a(str(fp).encode())) & (self.n - 1)\n\n    def _pair(self, item: str) -> tuple[int, int, int]:\n        h = fnv1a(item.encode())\n        fp = h >> 24 or 1  # top 8 bits, never 0\n        i1 = h & (self.n - 1)  # low bits\n        return fp, i1, self._alt(i1, fp)\n\n    def add(self, item: str) -> bool:\n        fp, i, _ = self._pair(item)\n        for kick in range(500):\n            for j in (i, self._alt(i, fp)):\n                if len(self.buckets[j]) < self.slots:\n                    self.buckets[j].append(fp)\n                    return True\n            b = self.buckets[i]\n            v = kick % self.slots\n            fp, b[v] = b[v], fp\n            i = self._alt(i, fp)\n        return False\n\n    def __contains__(self, item: str) -> bool:\n        fp, i1, i2 = self._pair(item)\n        return fp in self.buckets[i1] or fp in self.buckets[i2]\n\n    def discard(self, item: str) -> bool:\n        fp, i1, i2 = self._pair(item)\n        for b in (self.buckets[i1], self.buckets[i2]):\n            if fp in b:\n                del b[b.index(fp)]\n                return True\n        return False",
+      "check": "cf = CuckooFilter(256)\nassert all(cf.add(f\"k{i}\") for i in range(900))\nassert all(f\"k{i}\" in cf for i in range(900))\nfor i in range(450):\n    assert cf.discard(f\"k{i}\")\nassert all(f\"k{i}\" in cf for i in range(450, 900))\nassert sum(f\"k{i}\" in cf for i in range(450)) < 45\nassert sum(f\"z{i}\" in cf for i in range(10000)) < 300"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Redis Stack",
+      "where": "The RedisBloom module exposes cuckoo filters as a data type with CF.RESERVE, CF.ADD, CF.EXISTS and CF.DEL."
+    },
+    {
+      "system": "efficient/cuckoofilter",
+      "where": "The C++ reference implementation published by the authors of the 2014 paper 'Cuckoo Filter: Practically Better Than Bloom' (Fan, Andersen, Kaminsky, Mitzenmacher)."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "A fixed array of n buckets, each a small fixed array of fingerprint slots."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "Each fingerprint is an f-bit unsigned integer (8 here), with 0 reserved for an empty slot."
+    },
+    {
+      "term": "hash function",
+      "role": "Gives the first bucket and the fingerprint, and hashes the fingerprint to find the alternate bucket."
+    }
+  ],
+  "operations": [
+    {
+      "name": "query",
+      "time": "O(1)",
+      "note": "At most two buckets of b fingerprints are read."
+    },
+    {
+      "name": "delete",
+      "time": "O(1)",
+      "note": "Safe only for items known to have been inserted."
+    },
+    {
+      "name": "insert",
+      "time": "O(1) amortized",
+      "note": "Expected O(1) below about 95% load with b = 4; a run of relocations is capped (500 here) and the insert then fails."
+    }
+  ],
+  "space": "About (log2(1/p) + 3) / load bits per item with 4-slot buckets; at 95% load and p = 0.1%, about 13.6 bits per item",
+  "advantages": [
+    "Supports deletion without the 4x space of a counting Bloom filter.",
+    "Uses less space than a Bloom filter for false positive rates below about 3%.",
+    "A lookup reads at most two buckets, so two cache misses, against up to k for a Bloom filter."
+  ],
+  "disadvantages": [
+    "Inserts can fail once load nears about 95%; the table must then be rebuilt larger, which needs the original items.",
+    "The bucket count must be a power of two for the XOR trick, so sizing goes in steps of 2x.",
+    "The same item can be inserted at most 2b times (8 with b = 4) before its two buckets fill.",
+    "Deleting an item that was never inserted may take out another item's fingerprint and cause a false negative."
+  ],
+  "often_used_with": [
+    {
+      "id": "open-addressing-hash-table",
+      "why": "The exact table that holds the real keys often sits behind the filter, which answers most misses without touching it."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "bloom-filter",
+      "difference": "A Bloom filter sets k shared bits per item and cannot delete; a cuckoo filter stores one fingerprint per item and can."
+    },
+    {
+      "id": "open-addressing-hash-table",
+      "difference": "A cuckoo hash table stores full keys and answers exactly; a cuckoo filter stores only f-bit fingerprints and answers with false positives."
+    }
+  ]
+}

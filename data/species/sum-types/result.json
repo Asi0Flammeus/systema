@@ -1,0 +1,117 @@
+{
+  "id": "result",
+  "name": "Result",
+  "aliases": [
+    "Either",
+    "Expected",
+    "result type"
+  ],
+  "family": "sum-types",
+  "level": "concrete",
+  "definition": "The two-alternative tagged union Result<T, E> = Ok(T) | Err(E): either the value an operation produced or the error value that explains why it failed. The failure is part of the function's return type, so the caller must handle or explicitly propagate it before reaching the T.",
+  "diagnosis": "Failure is an ordinary return value with its own type E, visible in the signature and checked like any other value, not a separate control path. It differs from option by carrying the reason, and from an exception by being impossible to ignore silently.",
+  "choose_when": "An operation can fail in expected, describable ways (bad input, not found, conflict) that callers should handle case by case, and you want the compiler to show which functions can fail and with what errors.",
+  "analogies": [
+    {
+      "title": "Lab test report",
+      "text": "A test returns either a measurement or a rejection slip saying why it could not be measured (sample haemolysed, wrong tube). The doctor must look at which one came back before using a number.",
+      "breaks": "A doctor may skim past a rejection slip; with exhaustive matching, code that ignores the Err case does not compile."
+    },
+    {
+      "title": "Delivery attempt card",
+      "text": "The courier either hands over the parcel or leaves a card with the reason (nobody home, address unknown); both outcomes arrive through the same letterbox, and what you do next depends on which.",
+      "breaks": "A card can be lost; an Err is a value the type system tracks until something handles it."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };\nconst ok = <T>(value: T): Result<T, never> => ({ ok: true, value });\nconst err = <E>(error: E): Result<never, E> => ({ ok: false, error });\n\ntype PortError =\n  | { kind: \"empty\" }\n  | { kind: \"not-a-number\"; input: string }\n  | { kind: \"out-of-range\"; value: number };\n\nfunction parsePort(s: string): Result<number, PortError> {\n  if (s.trim() === \"\") return err({ kind: \"empty\" });\n  if (!/^\\d+$/.test(s)) return err({ kind: \"not-a-number\", input: s });\n  const n = Number(s);\n  if (n < 1 || n > 65535) return err({ kind: \"out-of-range\", value: n });\n  return ok(n);\n}\n\nfunction describe(e: PortError): string {\n  switch (e.kind) {\n    case \"empty\":\n      return \"port is empty\";\n    case \"not-a-number\":\n      return `\"${e.input}\" is not a number`;\n    case \"out-of-range\":\n      return `${e.value} is outside 1..65535`;\n    default:\n      return ((x: never): never => x)(e); // exhaustiveness check\n  }\n}\n\n// Chain: stops at the first Err and passes it through unchanged.\nfunction andThen<T, U, E>(\n  r: Result<T, E>,\n  f: (t: T) => Result<U, E>,\n): Result<U, E> {\n  return r.ok ? f(r.value) : r;\n}\n\nconst privileged = (n: number): Result<number, PortError> =>\n  n < 1024 ? ok(n) : err({ kind: \"out-of-range\", value: n });",
+      "check": "const good = parsePort(\"8080\");\nif (!good.ok || good.value !== 8080) throw new Error(\"8080\");\nconst msgs = [\"\", \"80a\", \"70000\"].map((s) => {\n  const r = parsePort(s);\n  return r.ok ? \"ok\" : describe(r.error);\n});\nconst want = 'port is empty|\"80a\" is not a number|70000 is outside 1..65535';\nif (msgs.join(\"|\") !== want) throw new Error(msgs.join(\"|\"));\nconst p = andThen(parsePort(\"443\"), privileged);\nif (!p.ok || p.value !== 443) throw new Error(\"chain ok\");\nconst q = andThen(parsePort(\"x\"), privileged);\nif (q.ok || q.error.kind !== \"not-a-number\") throw new Error(\"chain err\");"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\nfrom typing import Generic, NoReturn, TypeVar\n\nT = TypeVar(\"T\")\nE = TypeVar(\"E\")\n\n\n@dataclass(frozen=True)\nclass Ok(Generic[T]):\n    value: T\n\n\n@dataclass(frozen=True)\nclass Err(Generic[E]):\n    error: E\n\n\nResult = Ok[T] | Err[E]\n\n\ndef assert_never(x: NoReturn) -> NoReturn:\n    raise AssertionError(f\"unhandled: {x!r}\")\n\n\ndef parse_port(s: str) -> Result[int, str]:\n    if not s.isdigit():\n        return Err(f\"{s!r} is not a number\")\n    n = int(s)\n    return Ok(n) if 1 <= n <= 65535 else Err(f\"{n} is out of range\")\n\n\ndef port_or_default(s: str, default: int) -> int:\n    match parse_port(s):\n        case Ok(value=n):\n            return n\n        case Err(error=_):\n            return default\n        case other:\n            assert_never(other)",
+      "check": "assert parse_port(\"8080\") == Ok(8080)\nassert parse_port(\"abc\") == Err(\"'abc' is not a number\")\nassert parse_port(\"70000\") == Err(\"70000 is out of range\")\nassert port_or_default(\"x\", 80) == 80 and port_or_default(\"22\", 80) == 22",
+      "note": "The standard library has no Result type; exceptions are the idiom. Libraries such as returns provide one; this is the minimal form."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Rust",
+      "where": "std::result::Result<T, E> with Ok and Err; the ? operator returns early with the Err, and #[must_use] warns when a Result is ignored."
+    },
+    {
+      "system": "Haskell",
+      "where": "data Either a b = Left a | Right b; by convention Left holds the error, and its Monad instance chains on Right."
+    },
+    {
+      "system": "C++",
+      "where": "std::expected<T, E> (C++23, header <expected>) holds a T or a std::unexpected<E>."
+    },
+    {
+      "system": "Swift",
+      "where": "Result<Success, Failure: Error> with cases success and failure, in the standard library since Swift 5."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "tagged-union",
+      "role": "Result is the tagged union of two alternatives, Ok(T) and Err(E)."
+    },
+    {
+      "term": "error type",
+      "role": "E, the type of the failure payload; often itself a tagged union of the ways the operation can fail."
+    }
+  ],
+  "operations": [
+    {
+      "name": "construct Ok or Err",
+      "time": "O(1)"
+    },
+    {
+      "name": "match",
+      "time": "O(1)"
+    },
+    {
+      "name": "and-then or map (chain)",
+      "time": "O(1) plus the function",
+      "note": "Err short-circuits: later steps are skipped and the first error is returned."
+    }
+  ],
+  "space": "Unboxed: tag plus the larger of T and E",
+  "advantages": [
+    "The signature lists the failure type, so callers see which functions can fail and with which errors without reading their bodies.",
+    "With an exhaustive match on E, adding a new failure kind produces compile errors where it is unhandled.",
+    "Failures travel as values, so they can be stored, collected (validate all fields, report every error) and passed across threads or async boundaries."
+  ],
+  "disadvantages": [
+    "Every caller up the stack must propagate the error by hand unless the language has an operator like Rust's ?.",
+    "Mixing with exceptions is common in practice (Rust panics, TypeScript throws), so a Result-returning function can still fail by throwing.",
+    "Unexpected failures (out of memory, programmer bugs) do not fit an E that is designed for expected ones."
+  ],
+  "often_used_with": [
+    {
+      "id": "option",
+      "why": "Conversions between them are routine: an Option becomes a Result by supplying the error for None."
+    },
+    {
+      "id": "pipeline",
+      "why": "Each stage returns a Result, and and-then chains them so the first failure stops the pipeline."
+    },
+    {
+      "id": "retry-with-backoff",
+      "why": "A retry loop inspects the Err to decide whether the failure is transient and worth another attempt."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "option",
+      "difference": "Option's failure case is empty; Result's failure case carries an error value that says what went wrong."
+    },
+    {
+      "id": "tagged-union",
+      "difference": "Result is one tagged union with two fixed roles, success and failure, and library support for chaining; a tagged union in general has any alternatives with no such roles."
+    }
+  ]
+}

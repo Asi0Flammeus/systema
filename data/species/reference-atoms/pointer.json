@@ -1,0 +1,134 @@
+{
+  "id": "pointer",
+  "name": "Pointer",
+  "aliases": [
+    "address",
+    "raw pointer",
+    "reference (in managed languages)"
+  ],
+  "family": "reference-atoms",
+  "level": "primitive",
+  "definition": "A value that holds the memory address of another value; dereferencing it reads or writes that value, and in a typed language its type also says what lives there. On a 64-bit machine it is a 64-bit unsigned byte address, of which x86-64 and ARMv8 hardware currently decode the low 48 bits (57 with 5-level paging).",
+  "diagnosis": "Its value is a location, not data: copying a pointer shares the target instead of duplicating it, and two pointers are equal when they name the same address, whatever the contents.",
+  "choose_when": "Several parts of a program must refer to one value without copying it, or a structure must link nodes whose number and position are known only at run time.",
+  "analogies": [
+    {
+      "title": "A street address on a card",
+      "text": "The card holds the address of a house, not the house. Photocopying the card gives two people the way to the same house, and repainting the house is seen by both. Two cards are equal when they name the same street and number.",
+      "breaks": "A demolished house leaves the card pointing at an empty lot or a new house; a dangling pointer does the same, but nothing warns you."
+    },
+    {
+      "title": "A library call number",
+      "text": "The call number on the index card tells you which shelf position to walk to. Adding 1 moves to the next position on the shelf, as pointer arithmetic moves by one element size."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// JavaScript hides addresses. Model memory as one byte array:\n// a pointer is then a byte offset into it.\nconst memory = new DataView(new ArrayBuffer(64));\ntype Ptr = number;\nlet top: Ptr = 8; // the first 8 bytes stay unused, so 0 can mean null\n\nfunction alloc(bytes: number): Ptr {\n  const p = top;\n  top += bytes;\n  return p;\n}\n\nconst load = (p: Ptr): number => memory.getInt32(p, true);\nconst store = (p: Ptr, v: number): void => memory.setInt32(p, v, true);\n\nconst p = alloc(4);\nstore(p, 41);\nconst alias: Ptr = p; // copying the pointer shares the target\nstore(alias, load(alias) + 1); // now load(p) is 42\n\n// Pointer arithmetic scales by element size: an int32 array.\nconst arr = alloc(4 * 3);\nfor (let i = 0; i < 3; i++) store(arr + 4 * i, i * 10);\nconst second = load(arr + 4 * 1); // 10",
+      "check": "if (load(p) !== 42) throw new Error('write through alias');\nif (alias !== p || p === 0) throw new Error('alias');\nif (second !== 10 || load(arr + 8) !== 20) throw new Error('arithmetic');\nif (arr !== p + 4) throw new Error('bump allocation');"
+    },
+    {
+      "language": "python",
+      "code": "import ctypes\n\nx = ctypes.c_int32(41)\np = ctypes.pointer(x)          # holds the address of x\np.contents.value += 1          # write through the pointer: x is 42\naddress = ctypes.addressof(x)  # the integer inside p\n\narr = (ctypes.c_int32 * 3)(0, 10, 20)\nbase = ctypes.addressof(arr)\n# Arithmetic is in bytes: element i lives at base + 4 * i.\nsecond = ctypes.c_int32.from_address(base + 4 * 1).value  # 10\nwidth = ctypes.sizeof(ctypes.c_void_p) * 8  # 64 on 64-bit targets\n\n# In CPython a name holds a pointer to an object; = copies it.\na = [1, 2]\nb = a\nb.append(3)\nshared = a is b and id(a) == id(b)  # True: one object, two pointers",
+      "check": "assert x.value == 42\nassert ctypes.cast(p, ctypes.c_void_p).value == address\nassert second == 10\nassert width in (32, 64)\nassert shared and a == [1, 2, 3]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C and C++",
+      "where": "T * holds an address; p + 1 advances by sizeof(T), and uintptr_t is an unsigned integer wide enough to hold one."
+    },
+    {
+      "system": "x86-64",
+      "where": "Addresses are canonical: bits 63 to 48 must equal bit 47, otherwise the access faults; 5-level paging extends this to 57 bits."
+    },
+    {
+      "system": "Rust",
+      "where": "&T and &mut T are pointers that the borrow checker proves valid and non-null; *const T and *mut T are raw pointers usable only in unsafe code."
+    },
+    {
+      "system": "HotSpot JVM",
+      "where": "Object references are pointers; with compressed oops they are stored as 32-bit offsets shifted by 3 on heaps up to 32 GB."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "unsigned-integer",
+      "role": "The address itself is an unsigned integer as wide as the address space."
+    },
+    {
+      "id": "byte",
+      "role": "Addresses count bytes: consecutive addresses name consecutive bytes."
+    }
+  ],
+  "operations": [
+    {
+      "name": "dereference (load or store)",
+      "time": "O(1)",
+      "note": "One memory access; a cache miss to main memory costs on the order of 100 ns."
+    },
+    {
+      "name": "copy, compare",
+      "time": "O(1)",
+      "note": "Copies or compares the address, never the target."
+    },
+    {
+      "name": "pointer arithmetic",
+      "time": "O(1)",
+      "note": "Scaled by element size; in C it is defined only within one array object."
+    }
+  ],
+  "space": "8 bytes on 64-bit targets, 4 on 32-bit targets",
+  "bit_layout": {
+    "width_bits": 64,
+    "width_note": "As wide as the address space: 64 bits on x86-64 and ARM64, 32 on 32-bit targets and wasm32. ARM top-byte-ignore and pointer authentication reuse the high bits.",
+    "fields": [
+      {
+        "name": "sign extension",
+        "bits": 16,
+        "meaning": "Copies of bit 47 on x86-64 (canonical form); user-space addresses have them all 0."
+      },
+      {
+        "name": "address",
+        "bits": 48,
+        "meaning": "Virtual byte address, translated to a physical one by the page tables."
+      }
+    ],
+    "example": {
+      "value": "0x00007ffde0001000 (a user-space address)",
+      "bits": "0000000000000000 011111111111110111100000000000000001000000000000"
+    }
+  },
+  "advantages": [
+    "Sharing without copying: passing an 8-byte pointer gives access to an object of any size.",
+    "Lets structures link nodes anywhere in memory, so lists, trees and graphs grow one node at a time without moving the rest.",
+    "Indirection makes cycles and shared substructure representable."
+  ],
+  "disadvantages": [
+    "Each dereference is a dependent load; chasing pointers through a linked list misses the cache far more than scanning an array.",
+    "A raw pointer can dangle (target freed), be null, or be misaligned, and the type does not say which in C or C++.",
+    "Aliasing (two pointers to one value) blocks compiler optimisations and creates data races when threads share the target.",
+    "Costs 8 bytes per link on 64-bit machines, often more than the data it points to."
+  ],
+  "often_used_with": [
+    {
+      "id": "singly-linked-list",
+      "why": "Each node holds a pointer to the next one."
+    },
+    {
+      "id": "binary-search-tree",
+      "why": "Each node holds two child pointers, null where a child is missing."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "null",
+      "difference": "null is one reserved value of the pointer type, meaning no target; a pointer in general names a location and can be dereferenced."
+    },
+    {
+      "id": "unsigned-integer",
+      "difference": "An address is stored as an unsigned integer, but a pointer must name a valid object of its type and its arithmetic scales by the element size; an integer obeys neither rule."
+    }
+  ]
+}

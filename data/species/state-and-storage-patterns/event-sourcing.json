@@ -1,0 +1,124 @@
+{
+  "id": "event-sourcing",
+  "name": "Event sourcing",
+  "aliases": [],
+  "family": "state-and-storage-patterns",
+  "level": "pattern",
+  "tags": [
+    "persistence",
+    "audit",
+    "domain-driven-design",
+    "state"
+  ],
+  "definition": "Persisting the state of each entity as the append-only sequence of domain events that changed it (AccountOpened, MoneyDeposited), never as overwritten current values. Current state is derived by replaying the events in order, from the start or from a snapshot, and the event log is the system of record.",
+  "diagnosis": "Events are the stored truth and state is a computed view: nothing is updated in place, so any past state can be rebuilt and new read models can be derived from history.",
+  "choose_when": "The history of changes is itself valuable (audits, ledgers, disputes), or you need several read models of the same data that can be rebuilt when their shape changes.",
+  "analogies": [
+    {
+      "title": "Bank ledger",
+      "text": "A bank stores every deposit and withdrawal (events) in the order they happened; your balance (state) is the sum of the entries, and an error is fixed by a new correcting entry, never by erasing a line.",
+      "breaks": "Banks also store running balances; an event store keeps only events plus optional snapshots."
+    },
+    {
+      "title": "Chess game notation",
+      "text": "A score sheet records every move (event); any position (state) can be reconstructed by replaying the moves from the start, and the sheet tells you how the position arose.",
+      "breaks": "Chess moves are always legal by the time they are written; an event store must validate a command before appending its event."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Event =\n  | { type: \"Opened\"; owner: string }\n  | { type: \"Deposited\"; amount: number }\n  | { type: \"Withdrew\"; amount: number };\n\ntype Account = { owner: string; balance: number };\n\nconst apply = (s: Account, e: Event): Account => {\n  switch (e.type) {\n    case \"Opened\": return { owner: e.owner, balance: 0 };\n    case \"Deposited\": return { ...s, balance: s.balance + e.amount };\n    case \"Withdrew\": return { ...s, balance: s.balance - e.amount };\n  }\n};\n\nconst replay = (events: Event[]): Account =>\n  events.reduce(apply, { owner: \"\", balance: 0 });\n\nclass EventStore {\n  private streams = new Map<string, Event[]>();\n\n  read(id: string): Event[] {\n    return [...(this.streams.get(id) ?? [])];\n  }\n\n  // Optimistic concurrency: append only if nobody appended meanwhile.\n  append(id: string, expectedVersion: number, events: Event[]): void {\n    const stream = this.streams.get(id) ?? [];\n    if (stream.length !== expectedVersion) throw new Error(\"conflict\");\n    this.streams.set(id, [...stream, ...events]);\n  }\n}\n\nfunction withdraw(store: EventStore, id: string, amount: number) {\n  const history = store.read(id);\n  if (replay(history).balance < amount) throw new Error(\"insufficient\");\n  store.append(id, history.length, [{ type: \"Withdrew\", amount }]);\n}",
+      "check": "const s = new EventStore();\ns.append(\"a1\", 0, [{ type: \"Opened\", owner: \"ann\" }]);\ns.append(\"a1\", 1, [{ type: \"Deposited\", amount: 50 }]);\nwithdraw(s, \"a1\", 20);\nif (replay(s.read(\"a1\")).balance !== 30) throw new Error(\"balance\");\nif (replay(s.read(\"a1\").slice(0, 2)).balance !== 50) throw new Error(\"history\");\nlet e = \"\";\ntry { withdraw(s, \"a1\", 100); } catch (x) { e = (x as Error).message; }\nif (e !== \"insufficient\" || s.read(\"a1\").length !== 3) throw new Error(e);\ntry { s.append(\"a1\", 1, []); e = \"\"; } catch { e = \"conflict\"; }\nif (e !== \"conflict\") throw new Error(\"stale version must be rejected\");"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\nfrom functools import reduce\n\n\n@dataclass(frozen=True)\nclass Deposited:\n    amount: int\n\n\n@dataclass(frozen=True)\nclass Withdrew:\n    amount: int\n\n\nEvent = Deposited | Withdrew\n\n\ndef apply(balance: int, event: Event) -> int:\n    match event:\n        case Deposited(amount):\n            return balance + amount\n        case Withdrew(amount):\n            return balance - amount\n    raise TypeError(event)\n\n\nclass Account:\n    def __init__(self, log: list[Event]) -> None:\n        self.log = log  # the only state that is stored\n\n    @property\n    def balance(self) -> int:\n        return reduce(apply, self.log, 0)\n\n    def withdraw(self, amount: int) -> None:\n        if amount > self.balance:\n            raise ValueError(\"insufficient funds\")\n        self.log.append(Withdrew(amount))",
+      "check": "acct = Account([Deposited(100)])\nacct.withdraw(30)\nassert acct.balance == 70\nassert acct.log == [Deposited(100), Withdrew(30)]\nassert reduce(apply, acct.log[:1], 0) == 100  # any past state\ntry:\n    acct.withdraw(500)\n    raise AssertionError(\"overdraft allowed\")\nexcept ValueError:\n    assert len(acct.log) == 2"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "EventStoreDB",
+      "where": "A database of append-only streams; appends carry an expected revision for optimistic concurrency, and subscriptions push new events to projections."
+    },
+    {
+      "system": "Axon Framework",
+      "where": "Event-sourced aggregates in Java rebuild state in @EventSourcingHandler methods from events loaded from an event store."
+    },
+    {
+      "system": "Marten",
+      "where": "A .NET library that stores event streams in PostgreSQL tables and builds projections from them."
+    },
+    {
+      "system": "Akka Persistence",
+      "where": "EventSourcedBehavior persists events to a journal and replays them to restore an actor's state after a restart, optionally from a snapshot."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "append-only-log",
+      "role": "Each entity's events, stored in order and never rewritten."
+    },
+    {
+      "id": "map-filter-reduce",
+      "role": "Current state is a left fold (reduce) of the events with an apply function."
+    },
+    {
+      "id": "tagged-union",
+      "role": "The event type: a closed set of named cases, each with its own payload."
+    }
+  ],
+  "operations": [
+    {
+      "name": "append events",
+      "time": "O(k)",
+      "note": "k new events, plus a version check."
+    },
+    {
+      "name": "load an entity",
+      "time": "O(n)",
+      "note": "n events since creation; O(events since the last snapshot) with snapshots."
+    }
+  ],
+  "space": "O(total events ever recorded), not O(current state)",
+  "advantages": [
+    "Complete audit trail by construction: every change is recorded with its reason as a named event.",
+    "Any past state can be rebuilt, and new read models can be computed from the whole history after the fact.",
+    "Writes are appends with a version check, so concurrent updates are detected without row locks."
+  ],
+  "disadvantages": [
+    "Loading an entity costs O(n) in its event count, which forces snapshots for long-lived entities.",
+    "Event schemas are permanent: old events must stay readable forever, so changing them needs versioning or upcasting.",
+    "Queries across entities need separately built, eventually consistent read models (projections).",
+    "Deleting personal data is hard when events are immutable; it takes crypto-shredding or log rewriting."
+  ],
+  "often_used_with": [
+    {
+      "id": "publish-subscribe",
+      "why": "Appended events are published so projections and other services update their read models."
+    },
+    {
+      "id": "repository",
+      "why": "The aggregate's repository loads it by replaying its stream and saves it by appending the new events."
+    },
+    {
+      "id": "idempotency-key",
+      "why": "Commands carry an id stored with their events, so a redelivered command appends nothing."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "write-ahead-log",
+      "difference": "A write-ahead log records low-level changes to make a mutable store durable and is truncated after a checkpoint; event sourcing keeps domain events forever as the source of truth."
+    },
+    {
+      "id": "memento",
+      "difference": "A memento stores a snapshot of state to restore it; event sourcing stores the changes, and a snapshot there is only an optimization."
+    },
+    {
+      "id": "command",
+      "difference": "A command is a request that may be rejected (Withdraw); an event is a fact that already happened (Withdrew) and is what gets stored."
+    }
+  ]
+}

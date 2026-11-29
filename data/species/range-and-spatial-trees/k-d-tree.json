@@ -1,0 +1,111 @@
+{
+  "id": "k-d-tree",
+  "name": "K-d tree",
+  "aliases": [
+    "kd-tree",
+    "k-dimensional tree"
+  ],
+  "family": "range-and-spatial-trees",
+  "level": "concrete",
+  "definition": "A binary tree over points in k dimensions in which each node splits its points by one coordinate, the axis cycling with depth (or chosen by largest spread), at a value taken from the data, usually the median: points with a smaller coordinate go left, the others right. Nearest-neighbour and range searches skip subtrees whose half-space cannot hold an answer.",
+  "diagnosis": "Binary splits on a single axis per node, at a position chosen from the points; a tree built by medians has depth about log2 n whatever the distribution. A quadtree splits all axes at the centre of space.",
+  "choose_when": "You have static or rarely changing points in a few dimensions (up to about 10) and need nearest-neighbour or rectangular range queries, such as 3D point clouds, colour lookup or geographic points.",
+  "analogies": [
+    {
+      "title": "Twenty questions on a map",
+      "text": "'Is it west of Lyon? Is it north of Dijon? Is it west of Tours?' Each question cuts the remaining map along one axis through a real town, alternating east-west and north-south cuts.",
+      "breaks": "Twenty questions never goes back; a nearest-neighbour search must recheck the far side of a cut when the cut line is closer than the best answer so far."
+    },
+    {
+      "title": "Halving a crowd for a team photo",
+      "text": "The organiser splits the crowd at the median height, then each half at the median age, then each quarter at the median height again, so every final group has nearly the same size whatever the crowd looks like.",
+      "breaks": "A crowd is split once; the tree is not rebalanced after inserts, so many inserts in one region make it lopsided."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Pt = number[];\n\ninterface KdNode {\n  point: Pt;\n  axis: number;\n  left: KdNode | null;\n  right: KdNode | null;\n}\n\nfunction build(points: Pt[], depth = 0): KdNode | null {\n  if (points.length === 0) return null;\n  const axis = depth % points[0].length;\n  const sorted = [...points].sort((a, b) => a[axis] - b[axis]);\n  const mid = sorted.length >> 1; // the median becomes the node\n  return {\n    point: sorted[mid],\n    axis,\n    left: build(sorted.slice(0, mid), depth + 1),\n    right: build(sorted.slice(mid + 1), depth + 1),\n  };\n}\n\nconst dist2 = (a: Pt, b: Pt): number =>\n  a.reduce((sum, v, i) => sum + (v - b[i]) ** 2, 0);\n\nfunction nearest(node: KdNode | null, target: Pt,\n                 best: Pt | null = null): Pt | null {\n  if (!node) return best;\n  if (!best || dist2(node.point, target) < dist2(best, target)) {\n    best = node.point;\n  }\n  const diff = target[node.axis] - node.point[node.axis];\n  const [near, far] = diff < 0 ? [node.left, node.right]\n                               : [node.right, node.left];\n  best = nearest(near, target, best);\n  // Cross the splitting plane only if it is closer than the best.\n  if (diff * diff < dist2(best!, target)) {\n    best = nearest(far, target, best);\n  }\n  return best;\n}",
+      "check": "let seed = 17;\nconst rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;\nconst pts: Pt[] = Array.from({ length: 300 }, () => [rand() * 100, rand() * 100, rand() * 100]);\nconst tree = build(pts);\nfor (let q = 0; q < 200; q++) {\n  const t = [rand() * 110 - 5, rand() * 110 - 5, rand() * 110 - 5];\n  const brute = Math.min(...pts.map((p) => dist2(p, t)));\n  const got = nearest(tree, t);\n  if (!got || dist2(got, t) !== brute) throw new Error('nearest wrong at query ' + q);\n}\nif (nearest(build([]), [1, 2]) !== null) throw new Error('empty tree');",
+      "note": "Sorting at every level gives an O(n log^2 n) build; selecting the median with quickselect gives O(n log n)."
+    },
+    {
+      "language": "python",
+      "code": "from typing import NamedTuple, Optional\n\nPoint = tuple[float, ...]\n\n\nclass Node(NamedTuple):\n    point: Point\n    axis: int\n    left: Optional[\"Node\"]\n    right: Optional[\"Node\"]\n\n\ndef build(points: list[Point], depth: int = 0) -> Optional[Node]:\n    if not points:\n        return None\n    axis = depth % len(points[0])\n    points = sorted(points, key=lambda p: p[axis])\n    mid = len(points) // 2\n    return Node(points[mid], axis, build(points[:mid], depth + 1),\n                build(points[mid + 1:], depth + 1))\n\n\ndef in_box(node: Optional[Node], lo: Point, hi: Point,\n           out: list[Point]) -> list[Point]:\n    \"\"\"Every point p with lo[i] <= p[i] <= hi[i] on all axes.\"\"\"\n    if node is None:\n        return out\n    p, a = node.point, node.axis\n    if all(l <= v <= h for l, v, h in zip(lo, p, hi)):\n        out.append(p)\n    if lo[a] <= p[a]:  # the box reaches the left half-space\n        in_box(node.left, lo, hi, out)\n    if p[a] <= hi[a]:\n        in_box(node.right, lo, hi, out)\n    return out",
+      "check": "import random\nrng = random.Random(2)\npts = [(rng.random() * 100, rng.random() * 100) for _ in range(500)]\ntree = build(pts)\nfor _ in range(100):\n    lo = (rng.random() * 100, rng.random() * 100)\n    hi = (lo[0] + rng.random() * 25, lo[1] + rng.random() * 25)\n    want = sorted(p for p in pts if lo[0] <= p[0] <= hi[0] and lo[1] <= p[1] <= hi[1])\n    assert sorted(in_box(tree, lo, hi, [])) == want"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "SciPy",
+      "where": "scipy.spatial.KDTree (and the older cKDTree) answers query (k nearest neighbours), query_ball_point and query_pairs."
+    },
+    {
+      "system": "scikit-learn",
+      "where": "sklearn.neighbors.KDTree, also selected by KNeighborsClassifier when algorithm='kd_tree'."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "binary-search-tree",
+      "role": "Each level is a search tree ordered on one coordinate."
+    },
+    {
+      "id": "pointer",
+      "role": "Left and right child links."
+    },
+    {
+      "id": "float64",
+      "role": "The point coordinates compared at each split."
+    }
+  ],
+  "operations": [
+    {
+      "name": "build by medians",
+      "time": "O(n log n)",
+      "note": "With linear-time median selection; O(n log^2 n) if each level sorts."
+    },
+    {
+      "name": "nearest neighbour",
+      "time": "O(log n)",
+      "note": "Average for well-spread points in low dimension; O(n) worst case, and close to O(n) as k grows."
+    },
+    {
+      "name": "rectangular range query",
+      "time": "O(n^(1-1/k) + m)",
+      "note": "Worst case for a balanced tree, m points reported."
+    },
+    {
+      "name": "insert",
+      "time": "O(log n)",
+      "note": "Average; no rebalancing, so repeated inserts can unbalance the tree."
+    }
+  ],
+  "space": "O(n): one node per point",
+  "advantages": [
+    "Depth is about log2 n for any point distribution when built by medians.",
+    "One point per node and two children, so memory is n nodes regardless of clustering.",
+    "Works in any number of dimensions with the same code."
+  ],
+  "disadvantages": [
+    "Nearest-neighbour pruning fails in high dimension: beyond about 10 to 20 axes a query visits most nodes.",
+    "No cheap rebalancing; heavy insert and delete workloads need periodic rebuilds.",
+    "Deleting a node means finding a replacement with the minimum coordinate on that node's axis in its right subtree, a costly operation."
+  ],
+  "often_used_with": [
+    {
+      "id": "quickselect",
+      "why": "Selecting the median on the split axis in O(n) per level gives an O(n log n) build."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "quadtree",
+      "difference": "A k-d tree splits one axis per node at a data point into two children; a quadtree splits every axis at the centre of space into 2^k children."
+    },
+    {
+      "id": "binary-search-tree",
+      "difference": "A binary search tree compares one key at every level; a k-d tree changes the compared coordinate from level to level."
+    }
+  ]
+}

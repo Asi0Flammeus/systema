@@ -1,0 +1,112 @@
+{
+  "id": "breadth-first-search",
+  "name": "Breadth-first search",
+  "aliases": [
+    "BFS"
+  ],
+  "family": "graph-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "graph"
+  ],
+  "definition": "A graph traversal that visits vertices in order of their distance in edges from a source: every vertex one edge away, then every vertex two edges away, and so on. It keeps discovered but unexpanded vertices in a FIFO queue and marks a vertex when it is first discovered, so each vertex enters the queue at most once.",
+  "diagnosis": "The frontier is a first-in first-out queue, so vertices leave it in nondecreasing hop distance and the first path found to any vertex has the fewest possible edges.",
+  "choose_when": "You need the fewest-edge path or the hop distance from one vertex in an unweighted graph, or a layer-by-layer sweep such as a flood fill or a friends-of-friends query.",
+  "analogies": [
+    {
+      "title": "Ripples from a stone in a pond",
+      "text": "The stone is the source, each ring is one layer of vertices at the same distance, and a ring only forms after the ring inside it. A point is reached first by the ring that gets there earliest, which is the shortest route.",
+      "breaks": "Ripples spread through open water in every direction at once; BFS advances only along edges and handles the vertices of one layer one after another."
+    },
+    {
+      "title": "A phone tree",
+      "text": "The organiser calls everyone on their list, each person called then calls everyone on theirs, and nobody is called twice. The round in which you get your call is your distance from the organiser, and who called you is your parent on a shortest path.",
+      "breaks": "In a real phone tree calls of one round happen in parallel; BFS dequeues them one at a time, though still strictly round by round."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Graph = Map<string, string[]>;\n\n// Fewest-edge path from `from` to `to`, or null if unreachable.\nfunction shortestPath(g: Graph, from: string, to: string): string[] | null {\n  const parent = new Map<string, string | null>([[from, null]]);\n  const queue: string[] = [from];\n  for (let head = 0; head < queue.length; head++) {\n    const u = queue[head];\n    if (u === to) break;\n    for (const v of g.get(u) ?? []) {\n      if (parent.has(v)) continue; // already discovered\n      parent.set(v, u);\n      queue.push(v);\n    }\n  }\n  if (!parent.has(to)) return null;\n  const path: string[] = [];\n  let v: string | null = to;\n  while (v !== null) {\n    path.push(v);\n    v = parent.get(v) ?? null;\n  }\n  return path.reverse();\n}",
+      "check": "const g: Graph = new Map([\n  [\"a\", [\"b\", \"c\"]], [\"b\", [\"d\"]], [\"c\", [\"d\", \"e\"]],\n  [\"d\", [\"f\"]], [\"e\", [\"f\"]], [\"f\", []], [\"x\", []],\n]);\nconst p = shortestPath(g, \"a\", \"f\");\nif (!p || p.length !== 4 || p[0] !== \"a\" || p[3] !== \"f\") {\n  throw new Error(\"expected a 3-edge path, got \" + p);\n}\nif (shortestPath(g, \"a\", \"x\") !== null) throw new Error(\"x is unreachable\");\nif (shortestPath(g, \"a\", \"a\")?.join() !== \"a\") throw new Error(\"self path\");",
+      "note": "An array with a moving head index is the queue: Array.shift would make each dequeue O(n)."
+    },
+    {
+      "language": "python",
+      "code": "from collections import deque\n\n\ndef hop_distances(graph: dict[str, list[str]], source: str) -> dict[str, int]:\n    dist = {source: 0}\n    queue = deque([source])\n    while queue:\n        u = queue.popleft()\n        for v in graph.get(u, []):\n            if v not in dist:  # first discovery is the shortest\n                dist[v] = dist[u] + 1\n                queue.append(v)\n    return dist",
+      "check": "g = {\"a\": [\"b\", \"c\"], \"b\": [\"d\"], \"c\": [\"d\", \"e\"], \"d\": [\"f\"], \"e\": [\"f\"]}\nd = hop_distances(g, \"a\")\nassert d == {\"a\": 0, \"b\": 1, \"c\": 1, \"d\": 2, \"e\": 2, \"f\": 3}, d\nassert hop_distances(g, \"f\") == {\"f\": 0}"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Copying garbage collectors",
+      "where": "Cheney's algorithm copies live objects into to-space breadth first: the objects between the scan pointer and the free pointer are the BFS queue, so no separate queue or stack is allocated."
+    },
+    {
+      "system": "Boost Graph Library",
+      "where": "boost::breadth_first_search takes a visitor (discover_vertex, examine_edge, finish_vertex) and a color map that marks discovered vertices."
+    },
+    {
+      "system": "NetworkX",
+      "where": "bfs_edges and bfs_tree traverse breadth first; single_source_shortest_path_length answers unweighted distances with a BFS."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "queue",
+      "role": "Holds discovered vertices whose edges are not yet expanded, oldest first."
+    },
+    {
+      "id": "set",
+      "role": "Marks vertices already discovered so none is enqueued twice."
+    },
+    {
+      "id": "graph",
+      "role": "The input: the vertices and the out-edges followed from each."
+    }
+  ],
+  "operations": [
+    {
+      "name": "traverse from one source",
+      "time": "O(V + E)",
+      "note": "With an adjacency list; O(V^2) with an adjacency matrix, since each row is scanned in full."
+    },
+    {
+      "name": "unweighted shortest path",
+      "time": "O(V + E)",
+      "note": "Can stop as soon as the target is dequeued."
+    }
+  ],
+  "space": "O(V) for the queue, the marks and the parent links",
+  "advantages": [
+    "Finds fewest-edge paths in O(V + E) with no priority queue.",
+    "Reaches the nearest matching vertex first, so a search for any target can stop early at the closest one.",
+    "Iterative by nature: no recursion depth limit, unlike a recursive depth-first search.",
+    "Its augmenting-path search is what makes Edmonds-Karp max flow run in O(V E^2)."
+  ],
+  "disadvantages": [
+    "The queue can hold a whole layer at once: on a tree of branching factor b, depth d costs O(b^d) memory, against O(b d) for depth-first search.",
+    "Ignores edge weights: on a weighted graph its first path to a vertex can be the most expensive one.",
+    "Gives no finishing order, so it cannot replace depth-first search for strongly connected components or bridges."
+  ],
+  "often_used_with": [
+    {
+      "id": "queue",
+      "why": "The FIFO queue is the frontier; its discipline is what makes the traversal breadth first."
+    },
+    {
+      "id": "adjacency-list",
+      "why": "Gives each vertex its out-edges in O(degree), which is what makes the whole traversal O(V + E)."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "depth-first-search",
+      "difference": "Same visit-once marking, opposite frontier: BFS expands the oldest discovered vertex (queue), DFS the newest (stack), so only BFS yields fewest-edge paths."
+    },
+    {
+      "id": "dijkstra",
+      "difference": "Dijkstra orders the frontier by accumulated weight with a priority queue; with every weight equal to 1 it visits vertices in the same order as BFS, at a log factor more cost."
+    }
+  ]
+}

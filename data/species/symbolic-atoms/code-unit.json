@@ -1,0 +1,134 @@
+{
+  "id": "code-unit",
+  "name": "Code unit",
+  "aliases": [
+    "UTF-8 byte",
+    "UTF-16 unit",
+    "char (C, Java)"
+  ],
+  "family": "symbolic-atoms",
+  "level": "primitive",
+  "definition": "The fixed-width unsigned integer that a character encoding uses as its unit of storage: 8 bits in UTF-8, 16 in UTF-16, 32 in UTF-32. A code point is stored as 1 to 4 UTF-8 code units or 1 or 2 UTF-16 code units, and string length and indexing in C, Java and JavaScript count code units, not characters.",
+  "diagnosis": "It is a piece of an encoded character, not a character: one code unit may be a lead byte, a continuation byte or half of a UTF-16 surrogate pair, and it means something only together with its neighbours.",
+  "choose_when": "You index, slice or measure encoded text at storage level (buffer sizes, byte offsets, JavaScript string indices, C or Windows APIs) and accept that a position may fall inside a character.",
+  "analogies": [
+    {
+      "title": "Railway carriages of a train",
+      "text": "A train (one character) is one, two, three or four carriages (code units) long. Counting carriages in the station tells you how much track is used, not how many trains there are, and uncoupling at the wrong place leaves half a train.",
+      "breaks": "Carriages carry no marking of their position; a UTF-8 continuation byte is marked by its top bits 10, so a decoder can find the next train's front."
+    },
+    {
+      "title": "Syllables of words",
+      "text": "A word is written as one or more syllables, and a hyphenation program counts syllables, not words. A single syllable cut out of a word is a valid piece of writing but not a word, just as a lone surrogate is a valid code unit but not a character."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "const smile = \"\\u{1F600}\"; // one character outside the BMP\n\n// JavaScript strings are sequences of UTF-16 code units.\nconst length16 = smile.length; // 2\nconst high = smile.charCodeAt(0); // 0xd83d, a high surrogate\nconst low = smile.charCodeAt(1); // 0xde00, a low surrogate\n\n// UTF-8 code units are bytes.\nconst utf8 = new TextEncoder().encode(\"caf\\u00e9\"); // 63 61 66 c3 a9\n\ntype Kind = \"ascii\" | \"lead\" | \"continuation\" | \"invalid\";\n\n// The top bits of a UTF-8 unit say its role in the sequence.\nfunction kind(unit: number): Kind {\n  if (unit < 0x80) return \"ascii\"; // 0xxxxxxx\n  if ((unit & 0xc0) === 0x80) return \"continuation\"; // 10xxxxxx\n  if (unit >= 0xc2 && unit <= 0xf4) return \"lead\"; // 11xxxxxx\n  return \"invalid\"; // C0, C1 and F5 to FF never appear\n}\n\n// Slicing by code unit can split a character.\nconst broken = smile.slice(0, 1); // a lone surrogate",
+      "check": "if (length16 !== 2) throw new Error('length');\nif (high !== 0xd83d || low !== 0xde00) throw new Error('surrogates');\nif (Array.from(utf8, (b) => b.toString(16)).join(' ') !== '63 61 66 c3 a9') throw new Error('utf8');\nif (Array.from(utf8, kind).join(',') !== 'ascii,ascii,ascii,lead,continuation') throw new Error('kinds');\nif (kind(0xc0) !== 'invalid' || kind(0xff) !== 'invalid') throw new Error('invalid');\nif (broken.length !== 1 || broken.codePointAt(0) !== 0xd83d) throw new Error('lone surrogate');\nif (new TextEncoder().encode(smile).length !== 4) throw new Error('4 bytes');"
+    },
+    {
+      "language": "python",
+      "code": "smile = \"\\U0001F600\"\n\n# Python str indexes code points, so encode to see the code units.\nutf8 = smile.encode(\"utf-8\")             # b\"\\xf0\\x9f\\x98\\x80\"\nutf16 = smile.encode(\"utf-16-be\")        # b\"\\xd8\\x3d\\xde\\x00\"\nunits8 = len(utf8)                       # 4 code units of 8 bits\nunits16 = len(utf16) // 2                # 2 code units of 16 bits\nhigh = int.from_bytes(utf16[:2], \"big\")  # 0xD83D\n\n\ndef kind(unit: int) -> str:\n    if unit < 0x80:\n        return \"ascii\"\n    if unit & 0xC0 == 0x80:\n        return \"continuation\"\n    if 0xC2 <= unit <= 0xF4:\n        return \"lead\"\n    return \"invalid\"\n\n\nroles = [kind(u) for u in \"caf\\u00e9\".encode(\"utf-8\")]\n# [\"ascii\", \"ascii\", \"ascii\", \"lead\", \"continuation\"]",
+      "check": "assert len(smile) == 1\nassert utf8 == b\"\\xf0\\x9f\\x98\\x80\" and units8 == 4\nassert utf16 == b\"\\xd8\\x3d\\xde\\x00\" and units16 == 2\nassert high == 0xD83D\nassert roles == [\"ascii\", \"ascii\", \"ascii\", \"lead\", \"continuation\"]\nassert [kind(u) for u in utf8] == [\"lead\"] + [\"continuation\"] * 3\nassert kind(0xC0) == \"invalid\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "JavaScript",
+      "where": "A string is a sequence of UTF-16 code units: length, charCodeAt and index access count them, so \"\\u{1F600}\".length is 2."
+    },
+    {
+      "system": "Java",
+      "where": "char is an unsigned 16-bit UTF-16 code unit; String.length() counts chars and codePointCount() counts code points."
+    },
+    {
+      "system": "Rust",
+      "where": "str is UTF-8; len() returns code units (bytes), and slicing at an index that is not a character boundary panics."
+    },
+    {
+      "system": "Windows",
+      "where": "The W variants of the Win32 API take wchar_t strings, 16-bit UTF-16 code units."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "unsigned-integer",
+      "role": "Each code unit is an unsigned integer of the encoding's width: 8, 16 or 32 bits."
+    },
+    {
+      "id": "byte",
+      "role": "A UTF-8 code unit is exactly one byte."
+    }
+  ],
+  "operations": [
+    {
+      "name": "read the i-th code unit",
+      "time": "O(1)",
+      "note": "Plain array indexing; the result may be half of a character."
+    },
+    {
+      "name": "find the next character boundary",
+      "time": "O(1)",
+      "note": "Skip at most 3 UTF-8 continuation bytes, or one UTF-16 low surrogate."
+    },
+    {
+      "name": "count code points",
+      "time": "O(n)",
+      "note": "n is the number of code units; requires a scan."
+    }
+  ],
+  "space": "1, 2 or 4 bytes per unit, by encoding",
+  "bit_layout": {
+    "width_bits": 8,
+    "width_note": "8 bits in UTF-8 (C char, Rust u8 inside str), 16 bits in UTF-16 (Java char, JavaScript string elements, Windows wchar_t), 32 bits in UTF-32, where a code unit equals a code point.",
+    "fields": [
+      {
+        "name": "marker",
+        "bits": 2,
+        "meaning": "10 marks a continuation byte. A lead byte starts 110, 1110 or 11110; an ASCII byte starts 0."
+      },
+      {
+        "name": "payload",
+        "bits": 6,
+        "meaning": "Six bits of the code point, continuing the bits carried by the lead byte."
+      }
+    ],
+    "example": {
+      "value": "0xA9, second unit of e-acute (U+00E9)",
+      "bits": "10 101001",
+      "note": "U+00E9 is 00011 101001: the lead byte 110 00011 (0xC3) carries the high 5 bits, this unit the low 6."
+    }
+  },
+  "advantages": [
+    "Fixed width, so the i-th code unit is reached in O(1) and buffer sizes are exact.",
+    "UTF-8 units are self-synchronising: from any byte a decoder finds the next character start by skipping 10xxxxxx bytes.",
+    "ASCII text is unchanged in UTF-8: one character, one code unit, the same byte value."
+  ],
+  "disadvantages": [
+    "Length in code units is not the number of characters: the emoji U+1F600 is 4 UTF-8 units and 2 UTF-16 units.",
+    "Slicing or truncating at a code unit index can split a character and produce invalid text (a lone surrogate, a dangling lead byte).",
+    "The same text has different lengths in different encodings, so a limit like \"at most 280\" must say which unit it counts."
+  ],
+  "often_used_with": [
+    {
+      "id": "string",
+      "why": "A string is stored as an array of code units; its length and indices are counted in them."
+    },
+    {
+      "id": "code-point",
+      "why": "Decoding groups 1 to 4 code units into one code point, and encoding splits it back."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "code-point",
+      "difference": "A code point is the number of one Unicode character, 0 to 0x10FFFF; a code unit is one fixed-width piece of its encoding. In UTF-32 they coincide; in UTF-8 and UTF-16 they do not."
+    },
+    {
+      "id": "byte",
+      "difference": "A byte is untyped 8-bit storage; a UTF-8 code unit is a byte whose top bits declare it a lead, a continuation or ASCII. A UTF-16 code unit is two bytes."
+    }
+  ]
+}

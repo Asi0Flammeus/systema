@@ -1,0 +1,109 @@
+{
+  "id": "adjacency-matrix",
+  "name": "Adjacency matrix",
+  "aliases": [],
+  "family": "graph-representations",
+  "level": "concrete",
+  "definition": "A graph layout as a V by V matrix in which cell (u, v) holds 1, or the edge weight, when an edge goes from u to v, and 0 or a sentinel such as infinity otherwise. An undirected graph gives a symmetric matrix.",
+  "diagnosis": "The edge test is one cell read, O(1), but storage is V^2 cells however few edges exist, and listing the neighbours of v scans a whole row, O(V).",
+  "choose_when": "The graph is dense or small (up to a few thousand vertices), or the algorithm works on all vertex pairs: Floyd-Warshall, transitive closure, counting walks with matrix powers, frequent 'is u-v an edge' tests.",
+  "analogies": [
+    {
+      "title": "Mileage chart in a road atlas",
+      "text": "Towns label the rows and the columns, and the cell where a row and a column meet gives the distance between the two towns; one glance answers any pair.",
+      "breaks": "An atlas chart gives road distance for every pair; an adjacency matrix records only direct edges, and for a sparse network almost every cell is empty."
+    },
+    {
+      "title": "League results table",
+      "text": "Each team has a row and a column, and cell (A, B) records A's home match against B. Checking a match is one lookup, but listing one team's opponents reads its whole row.",
+      "breaks": "A league table is full because every team plays every other; most real graphs are sparse."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class AdjacencyMatrix {\n  private cells: Uint8Array; // row-major, one byte per ordered pair\n\n  constructor(readonly n: number) {\n    this.cells = new Uint8Array(n * n);\n  }\n\n  addEdge(u: number, v: number, directed = false): void {\n    this.cells[u * this.n + v] = 1;\n    if (!directed) this.cells[v * this.n + u] = 1;\n  }\n\n  hasEdge(u: number, v: number): boolean {\n    return this.cells[u * this.n + v] === 1; // O(1)\n  }\n\n  neighbours(u: number): number[] {\n    const out: number[] = [];\n    for (let v = 0; v < this.n; v++) if (this.hasEdge(u, v)) out.push(v);\n    return out; // O(V) whatever the degree\n  }\n\n  // Warshall: reach[u][v] after allowing intermediates 0..k.\n  transitiveClosure(): AdjacencyMatrix {\n    const r = new AdjacencyMatrix(this.n);\n    r.cells.set(this.cells);\n    const n = this.n;\n    for (let k = 0; k < n; k++) {\n      for (let u = 0; u < n; u++) {\n        if (!r.cells[u * n + k]) continue;\n        for (let v = 0; v < n; v++) {\n          if (r.cells[k * n + v]) r.cells[u * n + v] = 1;\n        }\n      }\n    }\n    return r;\n  }\n}",
+      "check": "const m = new AdjacencyMatrix(5);\nm.addEdge(0, 1, true); m.addEdge(1, 2, true); m.addEdge(3, 4);\nif (!m.hasEdge(4, 3) || m.hasEdge(1, 0)) throw new Error('hasEdge');\nif (m.neighbours(1).join() !== '2') throw new Error('neighbours');\nconst c = m.transitiveClosure();\nif (!c.hasEdge(0, 2) || c.hasEdge(2, 0) || c.hasEdge(0, 3)) throw new Error('closure');\nif (m.hasEdge(0, 2)) throw new Error('closure mutated the original');"
+    },
+    {
+      "language": "python",
+      "code": "INF = float(\"inf\")\n\n\ndef weight_matrix(n: int,\n                  edges: list[tuple[int, int, float]]) -> list[list[float]]:\n    \"\"\"Directed weighted adjacency matrix; INF marks a missing edge.\"\"\"\n    m = [[0.0 if i == j else INF for j in range(n)] for i in range(n)]\n    for u, v, w in edges:\n        m[u][v] = min(m[u][v], w)\n    return m\n\n\ndef floyd_warshall(m: list[list[float]]) -> list[list[float]]:\n    \"\"\"All-pairs shortest paths, O(V^3): the matrix is the DP table.\"\"\"\n    d = [row[:] for row in m]\n    n = len(d)\n    for k in range(n):\n        for i in range(n):\n            dik = d[i][k]\n            if dik == INF:\n                continue\n            for j in range(n):\n                if dik + d[k][j] < d[i][j]:\n                    d[i][j] = dik + d[k][j]\n    return d",
+      "check": "m = weight_matrix(4, [(0, 1, 5), (1, 2, 3), (0, 2, 10), (2, 3, 1)])\nd = floyd_warshall(m)\nassert d[0][2] == 8 and d[0][3] == 9\nassert d[3][0] == INF\nassert m[0][2] == 10"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Boost Graph Library",
+      "where": "boost::adjacency_matrix<Directed> stores a V by V matrix of edge slots and models the same graph concepts as adjacency_list."
+    },
+    {
+      "system": "NetworkX",
+      "where": "networkx.to_numpy_array(G) returns the dense adjacency matrix and networkx.adjacency_matrix(G) a sparse one."
+    },
+    {
+      "system": "SciPy",
+      "where": "scipy.sparse.csgraph.floyd_warshall takes the graph as a V by V matrix of edge weights."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "matrix",
+      "role": "The V by V grid of cells, stored row-major."
+    },
+    {
+      "id": "bit-array",
+      "role": "For an unweighted graph each cell needs one bit, V^2 / 8 bytes in total."
+    }
+  ],
+  "operations": [
+    {
+      "name": "test edge u-v",
+      "time": "O(1)"
+    },
+    {
+      "name": "add or remove edge",
+      "time": "O(1)"
+    },
+    {
+      "name": "list neighbours of v",
+      "time": "O(V)",
+      "note": "Scans a full row even for a vertex of degree 1."
+    },
+    {
+      "name": "add vertex",
+      "time": "O(V^2)",
+      "note": "Reallocate and copy the matrix."
+    },
+    {
+      "name": "iterate all edges",
+      "time": "O(V^2)"
+    }
+  ],
+  "space": "O(V^2), independent of the number of edges",
+  "advantages": [
+    "The edge test and edge update are a single indexed read or write.",
+    "All-pairs algorithms (Floyd-Warshall, transitive closure) run directly on the matrix with simple index loops.",
+    "Matrix algebra applies: entry (u, v) of A^k counts walks of length k from u to v."
+  ],
+  "disadvantages": [
+    "V^2 cells: one million vertices need 10^12 cells even with no edges.",
+    "Listing neighbours costs O(V) per vertex, so BFS or DFS take O(V^2) instead of O(V + E).",
+    "Adding a vertex reallocates the whole matrix, and parallel edges cannot be represented."
+  ],
+  "often_used_with": [
+    {
+      "id": "dynamic-programming",
+      "why": "Floyd-Warshall is a DP over intermediate vertices whose table is the distance matrix itself."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "adjacency-list",
+      "difference": "An adjacency matrix stores every ordered pair and answers 'is u-v an edge' in O(1); an adjacency list stores only edges and lists neighbours in O(deg v)."
+    },
+    {
+      "id": "matrix",
+      "difference": "A matrix is the generic two-dimensional layout; an adjacency matrix is a square matrix whose rows and columns are vertices and whose cells are edges."
+    }
+  ]
+}

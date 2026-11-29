@@ -1,0 +1,136 @@
+{
+  "id": "dynamic-array",
+  "name": "Dynamic array",
+  "aliases": [
+    "growable array",
+    "resizable array",
+    "vector",
+    "array list"
+  ],
+  "family": "contiguous-sequences",
+  "level": "concrete",
+  "definition": "An array that keeps a length and a larger capacity in one contiguous block, and that, when an append finds it full, allocates a block a constant factor larger and copies the elements over. Index access stays O(1) and appending costs amortized O(1).",
+  "diagnosis": "Contiguous storage with spare capacity and geometric growth: the block is replaced, never extended in place, and the growth factor (1.5 or 2, not a constant increment) is what makes appends amortized O(1).",
+  "choose_when": "You need a list whose size is unknown up front, read by index and append at the end far more often than you insert in the middle.",
+  "analogies": [
+    {
+      "title": "Moving to a bigger flat",
+      "text": "When the bookshelf wall is full you do not add one shelf: you move everything to a flat with twice the wall, which takes a day, and then you can buy books for a long time without moving again.",
+      "breaks": "Movers take time proportional to what you own; the array copy is the same, but a person rarely doubles their space each time."
+    },
+    {
+      "title": "Reserved restaurant table",
+      "text": "A party of five books a table for eight. Two late friends sit down without anyone moving; a ninth guest makes the whole party change to a bigger table.",
+      "breaks": "A restaurant does not double the table size; the doubling is what bounds the total moving cost."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class DynamicArray {\n  private data = new Float64Array(1);\n  private count = 0;\n  reallocations = 0;\n\n  get length(): number {\n    return this.count;\n  }\n\n  get capacity(): number {\n    return this.data.length;\n  }\n\n  get(i: number): number {\n    if (i < 0 || i >= this.count) throw new RangeError(`index ${i}`);\n    return this.data[i];\n  }\n\n  push(value: number): void {\n    if (this.count === this.data.length) {\n      // Full: allocate a block twice as large, copy everything once.\n      const bigger = new Float64Array(this.data.length * 2);\n      bigger.set(this.data);\n      this.data = bigger;\n      this.reallocations++;\n    }\n    this.data[this.count++] = value;\n  }\n\n  pop(): number | undefined {\n    if (this.count === 0) return undefined;\n    return this.data[--this.count];\n  }\n}",
+      "check": "const d = new DynamicArray();\nfor (let i = 0; i < 1000; i++) d.push(i);\nif (d.length !== 1000 || d.get(999) !== 999) throw new Error('push/get');\nif (d.capacity !== 1024) throw new Error('capacity ' + d.capacity);\nif (d.reallocations !== 10) throw new Error('not geometric growth');\nif (d.pop() !== 999 || d.length !== 999) throw new Error('pop');\nlet threw = false;\ntry { d.get(999); } catch { threw = true; }\nif (!threw) throw new Error('bounds');"
+    },
+    {
+      "language": "python",
+      "code": "class DynamicArray:\n    def __init__(self) -> None:\n        self._block: list[object] = [None]  # stands in for raw memory\n        self._count = 0\n        self.copies = 0  # elements moved by growth, in total\n\n    def __len__(self) -> int:\n        return self._count\n\n    def __getitem__(self, i: int) -> object:\n        if not 0 <= i < self._count:\n            raise IndexError(i)\n        return self._block[i]\n\n    def append(self, value: object) -> None:\n        if self._count == len(self._block):\n            bigger: list[object] = [None] * (2 * len(self._block))\n            bigger[: self._count] = self._block\n            self.copies += self._count\n            self._block = bigger\n        self._block[self._count] = value\n        self._count += 1\n\n\n# Python's own list is a dynamic array of object pointers.\nxs: list[int] = []\nfor n in range(10):\n    xs.append(n)",
+      "check": "d = DynamicArray()\nfor i in range(1000):\n    d.append(i)\nassert len(d) == 1000 and d[999] == 999 and d[0] == 0\nassert d.copies == 1023, d.copies  # 1 + 2 + ... + 512 < 2n\ntry:\n    d[1000]\nexcept IndexError:\n    pass\nelse:\n    raise AssertionError(\"bounds\")\nassert xs == list(range(10))",
+      "note": "Total copying over n appends is 1 + 2 + 4 + ... < 2n, hence amortized O(1) per append."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "CPython",
+      "where": "list (Objects/listobject.c) is an array of PyObject pointers; list_resize over-allocates by about one eighth of the new size."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.ArrayList grows its Object[] to oldCapacity + (oldCapacity >> 1), a factor of 1.5."
+    },
+    {
+      "system": "C++",
+      "where": "std::vector; libstdc++ doubles the capacity on reallocation, and reserve() preallocates."
+    },
+    {
+      "system": "Rust",
+      "where": "Vec<T> stores pointer, capacity and length; RawVec's amortized growth at least doubles the capacity."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The current block; replaced by a larger one on growth."
+    },
+    {
+      "term": "geometric growth factor",
+      "role": "Multiplying capacity by a constant (1.5 or 2) bounds total copying to O(n)."
+    }
+  ],
+  "operations": [
+    {
+      "name": "read or write by index",
+      "time": "O(1)"
+    },
+    {
+      "name": "append",
+      "time": "O(1) amortized",
+      "note": "O(n) worst case for the append that triggers a reallocation."
+    },
+    {
+      "name": "pop from the end",
+      "time": "O(1)"
+    },
+    {
+      "name": "insert or delete at position i",
+      "time": "O(n - i)",
+      "note": "Shifts the tail by one slot."
+    },
+    {
+      "name": "search for a value",
+      "time": "O(n)"
+    }
+  ],
+  "space": "O(n), with up to (factor - 1) * n unused slots after a growth",
+  "advantages": [
+    "O(1) index access and cache-friendly scans, like a plain array.",
+    "Appends cost amortized O(1) without knowing the final size.",
+    "reserve or a capacity hint removes reallocation entirely when the size is known."
+  ],
+  "disadvantages": [
+    "A growth step copies all n elements: a latency spike for real-time code.",
+    "Reallocation moves the block, invalidating pointers, references and iterators into it (std::vector iterators, Go slices sharing the old block).",
+    "Up to half the capacity can sit unused after a doubling, and most implementations do not shrink automatically.",
+    "Insert or delete at the front costs O(n); a ring buffer or deque does it in O(1)."
+  ],
+  "often_used_with": [
+    {
+      "id": "stack",
+      "why": "A stack is almost always a dynamic array used only at its end."
+    },
+    {
+      "id": "binary-heap",
+      "why": "The heap's implicit tree lives in a dynamic array so it can grow."
+    },
+    {
+      "id": "open-addressing-hash-table",
+      "why": "The slot table is an array that is reallocated and rehashed when the load factor is exceeded."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "array",
+      "difference": "An array's length is fixed for its lifetime; a dynamic array separates length from capacity and reallocates to grow."
+    },
+    {
+      "id": "singly-linked-list",
+      "difference": "Java's LinkedList and ArrayList share the List interface, but only ArrayList is contiguous with O(1) index access."
+    },
+    {
+      "id": "ring-buffer",
+      "difference": "A dynamic array has a fixed start and grows at the end; a ring buffer has a fixed capacity and a moving start, giving O(1) at both ends."
+    },
+    {
+      "id": "list",
+      "difference": "List is the contract (an ordered sequence with insert and remove at any position); a dynamic array is one layout that fulfils it, with O(1) indexing and O(n) insertion in the middle."
+    }
+  ]
+}

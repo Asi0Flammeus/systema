@@ -1,0 +1,111 @@
+{
+  "id": "segment-tree",
+  "name": "Segment tree",
+  "aliases": [],
+  "family": "range-and-spatial-trees",
+  "level": "concrete",
+  "definition": "A binary tree over an array of n values in which each node stores the combination, under one associative operation (sum, min, max, gcd), of a contiguous index range: the root covers [0, n) and the two children of a node split its range in half. A range query or a point update touches O(log n) nodes.",
+  "diagnosis": "Each node holds the aggregate of exactly one index range and its children partition that range, so any query range decomposes into O(log n) node ranges. Only associativity is required; a Fenwick tree also needs an inverse to answer arbitrary ranges.",
+  "choose_when": "An array receives point updates and you must answer range queries under an operation with no inverse (min, max, gcd), or you need range updates together with range queries through lazy propagation.",
+  "analogies": [
+    {
+      "title": "Sales roll-up in a retail chain",
+      "text": "Each shop reports a figure, each district holds the total of its shops, each region the total of its districts. The figure for shops 3 to 17 is a few district totals plus a few single shops, never all fifteen shops; a corrected shop figure is pushed up through its district and region.",
+      "breaks": "A chain's districts have uneven sizes; a segment tree always splits a range into two halves."
+    },
+    {
+      "title": "Word counts in a table of contents",
+      "text": "A long report lists word counts per part, per chapter and per section. Counting the words from section 2.3 to section 5.1 adds a handful of chapter and section entries instead of reading every page.",
+      "breaks": "Nobody keeps such a table current while editing; the segment tree updates the O(log n) totals above a changed leaf on every write."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class SegmentTree {\n  private tree: number[];\n  private n: number;\n\n  // Leaves at n..2n-1, node i combines children 2i and 2i+1.\n  constructor(values: number[],\n              private combine: (a: number, b: number) => number,\n              private identity: number) {\n    this.n = values.length;\n    this.tree = new Array(2 * this.n).fill(identity);\n    for (let i = 0; i < this.n; i++) this.tree[this.n + i] = values[i];\n    for (let i = this.n - 1; i > 0; i--) {\n      this.tree[i] = combine(this.tree[2 * i], this.tree[2 * i + 1]);\n    }\n  }\n\n  set(index: number, value: number): void {\n    let i = index + this.n;\n    this.tree[i] = value;\n    for (i >>= 1; i > 0; i >>= 1) {\n      this.tree[i] = this.combine(this.tree[2 * i], this.tree[2 * i + 1]);\n    }\n  }\n\n  // Aggregate of values[l..r), half-open; operand order is preserved.\n  query(l: number, r: number): number {\n    let left = this.identity;\n    let right = this.identity;\n    for (l += this.n, r += this.n; l < r; l >>= 1, r >>= 1) {\n      if (l & 1) left = this.combine(left, this.tree[l++]);\n      if (r & 1) right = this.combine(this.tree[--r], right);\n    }\n    return this.combine(left, right);\n  }\n}",
+      "check": "let seed = 7;\nconst rand = (m: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % m;\nconst vals = Array.from({ length: 37 }, () => rand(100));\nconst mn = new SegmentTree(vals, Math.min, Infinity);\nconst sm = new SegmentTree(vals, (a, b) => a + b, 0);\nfor (let t = 0; t < 400; t++) {\n  if (t % 3 === 0) { const i = rand(37), v = rand(100); vals[i] = v; mn.set(i, v); sm.set(i, v); }\n  const a = rand(38), b = rand(38), l = Math.min(a, b), r = Math.max(a, b);\n  const slice = vals.slice(l, r);\n  if (mn.query(l, r) !== Math.min(Infinity, ...slice)) throw new Error('min ' + l + ' ' + r);\n  if (sm.query(l, r) !== slice.reduce((x, y) => x + y, 0)) throw new Error('sum ' + l + ' ' + r);\n}\nconst first = new SegmentTree([1, 2, 3, 4, 5], (a, b) => (a === -1 ? b : a), -1);\nconst last = new SegmentTree([1, 2, 3, 4, 5], (a, b) => (b === -1 ? a : b), -1);\nif (first.query(1, 4) !== 2 || last.query(1, 4) !== 4) throw new Error('operand order not preserved');",
+      "note": "Bottom-up layout with 2n cells; it works for any n, not only powers of two, and keeps left-to-right order for non-commutative operations."
+    },
+    {
+      "language": "python",
+      "code": "class SegmentTree:\n    \"\"\"Range sums; node k covers [lo, hi), its children 2k and 2k+1.\"\"\"\n\n    def __init__(self, values: list[int]) -> None:\n        self.n = len(values)\n        self.tree = [0] * (4 * max(1, self.n))\n        if self.n:\n            self._build(1, 0, self.n, values)\n\n    def _build(self, k: int, lo: int, hi: int, values: list[int]) -> None:\n        if hi - lo == 1:\n            self.tree[k] = values[lo]\n            return\n        mid = (lo + hi) // 2\n        self._build(2 * k, lo, mid, values)\n        self._build(2 * k + 1, mid, hi, values)\n        self.tree[k] = self.tree[2 * k] + self.tree[2 * k + 1]\n\n    def set(self, i: int, value: int, k: int = 1, lo: int = 0,\n            hi: int = -1) -> None:\n        hi = self.n if hi < 0 else hi\n        if hi - lo == 1:\n            self.tree[k] = value\n            return\n        mid = (lo + hi) // 2\n        if i < mid:\n            self.set(i, value, 2 * k, lo, mid)\n        else:\n            self.set(i, value, 2 * k + 1, mid, hi)\n        self.tree[k] = self.tree[2 * k] + self.tree[2 * k + 1]\n\n    def query(self, l: int, r: int, k: int = 1, lo: int = 0,\n              hi: int = -1) -> int:\n        hi = self.n if hi < 0 else hi\n        if r <= lo or hi <= l:\n            return 0  # disjoint from the query\n        if l <= lo and hi <= r:\n            return self.tree[k]  # node range lies inside the query\n        mid = (lo + hi) // 2\n        return (self.query(l, r, 2 * k, lo, mid)\n                + self.query(l, r, 2 * k + 1, mid, hi))",
+      "check": "import random\nrng = random.Random(3)\nvals = [rng.randrange(100) for _ in range(29)]\nst = SegmentTree(vals)\nfor t in range(300):\n    if t % 3 == 0:\n        i, v = rng.randrange(29), rng.randrange(100)\n        vals[i] = v\n        st.set(i, v)\n    a, b = sorted((rng.randrange(30), rng.randrange(30)))\n    assert st.query(a, b) == sum(vals[a:b]), (a, b)\nassert SegmentTree([]).query(0, 0) == 0"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "AtCoder Library",
+      "where": "atcoder/segtree.hpp provides segtree<S, op, e> over any monoid, and atcoder/lazysegtree.hpp adds range updates by lazy propagation."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Holds the tree implicitly: node k has children 2k and 2k+1, so no child pointers are stored."
+    },
+    {
+      "id": "signed-integer",
+      "role": "The stored aggregates and the index arithmetic (shifts and parity tests) work on machine integers."
+    },
+    {
+      "term": "associative operation with identity",
+      "role": "A monoid (sum and 0, min and +infinity) combines child aggregates; the identity answers an empty range."
+    }
+  ],
+  "operations": [
+    {
+      "name": "build",
+      "time": "O(n)"
+    },
+    {
+      "name": "point update",
+      "time": "O(log n)",
+      "note": "Rewrite the leaf, then recombine the O(log n) ancestors."
+    },
+    {
+      "name": "range query",
+      "time": "O(log n)",
+      "note": "At most two nodes per level are combined."
+    },
+    {
+      "name": "range update",
+      "time": "O(log n)",
+      "note": "Needs the lazy-propagation variant, which stores a pending update per node."
+    }
+  ],
+  "space": "O(n): 2n cells bottom-up, up to 4n cells for the recursive layout",
+  "advantages": [
+    "Works with any associative operation, including min, max and gcd, which have no inverse.",
+    "Worst-case O(log n) for both query and update, with no amortization.",
+    "Lazy propagation extends it to range assignment or range add combined with range queries, still O(log n)."
+  ],
+  "disadvantages": [
+    "Uses 2n to 4n cells where a Fenwick tree uses n + 1.",
+    "The index set is fixed at build time: inserting a position in the middle means an O(n) rebuild.",
+    "For plain prefix sums it is more code and a larger constant factor than a Fenwick tree."
+  ],
+  "often_used_with": [
+    {
+      "id": "divide-and-conquer",
+      "why": "Build and query are divide-and-conquer over the index range; each node is one subproblem whose answer is kept."
+    },
+    {
+      "id": "dynamic-programming",
+      "why": "A min or max segment tree turns DP transitions of the form 'best over a window of previous states' from O(n) into O(log n)."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "fenwick-tree",
+      "difference": "A Fenwick tree answers prefixes and needs an inverse to get any other range; a segment tree answers any range directly and needs only associativity."
+    },
+    {
+      "id": "interval-tree",
+      "difference": "A segment tree aggregates values at fixed index positions; an interval tree stores intervals and reports those overlapping a query. In computational geometry 'segment tree' also names Bentley's structure for stabbing queries over stored intervals, which is a different layout."
+    },
+    {
+      "id": "prefix-sum",
+      "difference": "A prefix-sum array answers a range sum in O(1) but an update costs O(n); a segment tree pays O(log n) for both."
+    }
+  ]
+}

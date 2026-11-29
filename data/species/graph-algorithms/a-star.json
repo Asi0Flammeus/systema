@@ -1,0 +1,107 @@
+{
+  "id": "a-star",
+  "name": "A* search",
+  "aliases": [
+    "A*",
+    "A-star"
+  ],
+  "family": "graph-algorithms",
+  "level": "algorithm",
+  "tags": [
+    "graph"
+  ],
+  "definition": "A best-first search for a least-cost path from a start to one goal that expands the open vertex with the smallest f = g + h, where g is the cost of the best path found so far and h is a heuristic estimate of the remaining cost. If h never overestimates (admissible), the goal is first expanded along an optimal path.",
+  "diagnosis": "The priority adds a goal-directed estimate h to the cost so far: with h = 0 it is exactly Dijkstra, and ordering by h alone (greedy best-first search) loses the optimality guarantee.",
+  "choose_when": "You need one optimal path to a known goal in a large graph and have a cheap lower bound on the remaining cost, such as straight-line or Manhattan distance on a map or grid.",
+  "analogies": [
+    {
+      "title": "A hiker with a map and a compass",
+      "text": "At each junction the hiker picks the trail whose distance walked plus straight-line distance to the summit is smallest. A straight line is never longer than the real trail, so no route that could be best is ever ruled out.",
+      "breaks": "A hiker cannot jump back to a junction far behind; A* switches to any open vertex at the cost of a heap pop."
+    },
+    {
+      "title": "A courier in a city grid",
+      "text": "The courier ranks options by blocks ridden plus blocks still to go counted as if no building were in the way. Buildings can only lengthen the trip, so the estimate is admissible and the first arrival is by a shortest route.",
+      "breaks": "If the estimate counted a toll the courier might avoid, it could overestimate, and the first route found would no longer be guaranteed shortest."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Cell = [number, number];\n\n// Grid rows: \".\" is free, \"#\" a wall. Returns the step count or -1.\nfunction aStar(grid: string[], start: Cell, goal: Cell): number {\n  const key = ([r, c]: Cell) => r * 1000 + c;\n  const h = ([r, c]: Cell) =>\n    Math.abs(r - goal[0]) + Math.abs(c - goal[1]); // Manhattan\n  const g = new Map<number, number>([[key(start), 0]]);\n  const f = (cell: Cell) => g.get(key(cell))! + h(cell);\n  const open: Cell[] = [start];\n  const closed = new Set<number>();\n  while (open.length > 0) {\n    let best = 0; // linear scan stands in for a binary heap\n    for (let i = 1; i < open.length; i++) {\n      if (f(open[i]) < f(open[best])) best = i;\n    }\n    const cur = open.splice(best, 1)[0];\n    const [r, c] = cur;\n    if (r === goal[0] && c === goal[1]) return g.get(key(cur))!;\n    if (closed.has(key(cur))) continue;\n    closed.add(key(cur));\n    for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {\n      const next: Cell = [r + dr, c + dc];\n      if (grid[next[0]]?.[next[1]] !== \".\") continue;\n      const cost = g.get(key(cur))! + 1;\n      if (cost < (g.get(key(next)) ?? Infinity)) {\n        g.set(key(next), cost);\n        open.push(next);\n      }\n    }\n  }\n  return -1;\n}",
+      "check": "const grid = [\n  \".....\",\n  \".###.\",\n  \"...#.\",\n  \".#...\",\n];\nif (aStar(grid, [0, 0], [3, 4]) !== 7) throw new Error(\"expected 7\");\nif (aStar(grid, [2, 0], [2, 2]) !== 2) throw new Error(\"expected 2\");\nif (aStar([\".#.\"], [0, 0], [0, 2]) !== -1) throw new Error(\"walled off\");"
+    },
+    {
+      "language": "python",
+      "code": "import heapq\n\nCell = tuple[int, int]\n\n\ndef a_star(grid: list[str], start: Cell, goal: Cell) -> int:\n    def h(cell: Cell) -> int:  # Manhattan distance: admissible\n        return abs(cell[0] - goal[0]) + abs(cell[1] - goal[1])\n\n    g = {start: 0}\n    open_heap = [(h(start), start)]\n    closed: set[Cell] = set()\n    while open_heap:\n        _, cur = heapq.heappop(open_heap)\n        if cur == goal:\n            return g[cur]\n        if cur in closed:\n            continue\n        closed.add(cur)\n        r, c = cur\n        for nxt in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):\n            nr, nc = nxt\n            if not (0 <= nr < len(grid) and 0 <= nc < len(grid[0])):\n                continue\n            if grid[nr][nc] == \"#\":\n                continue\n            cost = g[cur] + 1\n            if cost < g.get(nxt, cost + 1):\n                g[nxt] = cost\n                heapq.heappush(open_heap, (cost + h(nxt), nxt))\n    return -1",
+      "check": "from collections import deque\n\n\ndef bfs(grid, s, t):\n    dist, q = {s: 0}, deque([s])\n    while q:\n        r, c = q.popleft()\n        for n in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):\n            if (0 <= n[0] < len(grid) and 0 <= n[1] < len(grid[0])\n                    and grid[n[0]][n[1]] != \"#\" and n not in dist):\n                dist[n] = dist[(r, c)] + 1\n                q.append(n)\n    return dist.get(t, -1)\n\n\ngrid = [\".....\", \".###.\", \"...#.\", \".#...\", \"...#.\"]\nfor goal in [(3, 4), (4, 4), (2, 2), (0, 0)]:\n    assert a_star(grid, (0, 0), goal) == bfs(grid, (0, 0), goal), goal\nassert a_star([\".#.\"], (0, 0), (0, 2)) == -1"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Godot",
+      "where": "The AStar2D, AStar3D and AStarGrid2D classes compute paths over user-defined points or grids; _estimate_cost can be overridden to supply the heuristic."
+    },
+    {
+      "system": "NetworkX",
+      "where": "astar_path(G, source, target, heuristic) takes the heuristic as a function of two nodes; without one it behaves as Dijkstra."
+    },
+    {
+      "system": "Boost Graph Library",
+      "where": "boost::astar_search takes a heuristic functor and a visitor, and can search implicit graphs generated on the fly."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "priority-queue",
+      "role": "The open set, keyed by f = g + h."
+    },
+    {
+      "term": "term:admissible heuristic",
+      "role": "A lower bound on the remaining cost; it steers the search and guarantees optimality."
+    },
+    {
+      "term": "term:edge relaxation",
+      "role": "Lower g of a neighbour when the path through the current vertex is cheaper."
+    }
+  ],
+  "operations": [
+    {
+      "name": "path to one goal",
+      "time": "O((V + E) log V)",
+      "note": "Worst case with a binary heap and a consistent heuristic, the same as Dijkstra; a tighter h expands far fewer vertices. An inconsistent h may re-expand vertices."
+    }
+  ],
+  "space": "O(V) for the open and closed sets, which in practice limits it before time does",
+  "advantages": [
+    "Optimal path whenever h is admissible, like Dijkstra.",
+    "With an informative heuristic it expands only a band around the optimal path instead of a disc around the source.",
+    "With a consistent heuristic each vertex is expanded at most once, so a closed set suffices."
+  ],
+  "disadvantages": [
+    "Needs a heuristic; with h = 0 it does all the work of Dijkstra plus the heuristic calls.",
+    "An overestimating heuristic silently returns a suboptimal path.",
+    "Keeps every generated vertex in memory, which is what usually exhausts first on large state spaces (IDA* trades time for that memory).",
+    "Answers one goal per run, while Dijkstra yields distances to every vertex."
+  ],
+  "often_used_with": [
+    {
+      "id": "binary-heap",
+      "why": "The usual open set: push and pop the best f in O(log n)."
+    },
+    {
+      "id": "matrix",
+      "why": "Grid maps are 2D arrays whose neighbours are computed from indices, so no adjacency list is stored."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "dijkstra",
+      "difference": "Dijkstra orders by g alone and grows evenly in all directions, giving distances to every vertex; A* orders by g + h toward one goal, and is Dijkstra when h = 0."
+    },
+    {
+      "id": "breadth-first-search",
+      "difference": "BFS minimises the number of edges with no weights and no heuristic; A* minimises total weight and uses h to steer toward the goal."
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "id": "quickselect",
+  "name": "Quickselect",
+  "aliases": [
+    "Hoare's selection algorithm",
+    "nth element",
+    "introselect"
+  ],
+  "family": "searching-and-selection",
+  "level": "algorithm",
+  "tags": [
+    "search"
+  ],
+  "definition": "Finds the k-th smallest element of an unsorted array by partitioning around a pivot, as quicksort does, and continuing only into the side that contains position k. On return the k-th element is in place, smaller ones before it and larger ones after it, in no particular order.",
+  "diagnosis": "It answers a rank query without sorting: after each partition it discards one side entirely, so the expected work is n + n/2 + n/4 + ... = O(n), against O(n log n) for sorting first.",
+  "choose_when": "You need the median, a percentile or the k smallest items of a large unsorted array once, and may reorder the array.",
+  "analogies": [
+    {
+      "title": "Finding the median height in a crowd",
+      "text": "Pick someone, send shorter people left and taller people right, count each side, and keep only the group that must contain the middle person. Repeat until the chosen person is exactly in the middle.",
+      "breaks": "You can count a group at a glance; the algorithm counts while partitioning, which is the O(n) step."
+    },
+    {
+      "title": "A talent show narrowed by halves",
+      "text": "To find the 10th best singer, judges split contestants into better and worse than one benchmark singer, and never again listen to the group that cannot contain rank 10.",
+      "breaks": "Judges choose a sensible benchmark; with consistently bad pivots quickselect falls to O(n^2)."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Returns the k-th smallest (k from 0) and reorders a around it.\nfunction quickselect(a: number[], k: number): number {\n  let lo = 0;\n  let hi = a.length - 1;\n  while (lo < hi) {\n    const mid = (lo + hi) >> 1;\n    [a[mid], a[hi]] = [a[hi], a[mid]];\n    const pivot = a[hi];\n    let store = lo; // Lomuto partition: a[lo..store) < pivot\n    for (let i = lo; i < hi; i++) {\n      if (a[i] < pivot) {\n        [a[i], a[store]] = [a[store], a[i]];\n        store++;\n      }\n    }\n    [a[store], a[hi]] = [a[hi], a[store]];\n    if (k === store) return a[k];\n    if (k < store) hi = store - 1;\n    else lo = store + 1;\n  }\n  return a[k];\n}\n\nconst latencies = [120, 35, 80, 15, 300, 60, 45];\nconst median = quickselect(latencies, 3); // 60",
+      "check": "if (median !== 60) throw new Error('median ' + median);\nif (latencies.slice(0, 3).some((v) => v > 60)) throw new Error('left side');\nlet s = 11;\nconst next = () => (s = (s * 48271) % 2147483647) % 40;\nfor (let n = 1; n < 40; n++) {\n  const a = Array.from({ length: n }, next);\n  const sorted = [...a].sort((x, y) => x - y);\n  for (let k = 0; k < n; k++) {\n    if (quickselect([...a], k) !== sorted[k]) throw new Error(n + ' ' + k);\n  }\n}",
+      "note": "Middle pivot for determinism; random pivots give expected O(n) on every input, introselect adds a worst-case fallback."
+    },
+    {
+      "language": "python",
+      "code": "def quickselect(a: list, k: int):\n    lo, hi = 0, len(a) - 1\n    while lo < hi:\n        mid = (lo + hi) // 2\n        a[mid], a[hi] = a[hi], a[mid]\n        pivot, store = a[hi], lo\n        for i in range(lo, hi):\n            if a[i] < pivot:\n                a[i], a[store] = a[store], a[i]\n                store += 1\n        a[store], a[hi] = a[hi], a[store]\n        if k == store:\n            return a[k]\n        if k < store:\n            hi = store - 1\n        else:\n            lo = store + 1\n    return a[k]\n\n\nlatencies = [120, 35, 80, 15, 300, 60, 45]\nmedian = quickselect(latencies, 3)  # 60",
+      "check": "import random\nassert median == 60\ng = random.Random(5)\nfor n in range(1, 40):\n    a = [g.randrange(30) for _ in range(n)]\n    s = sorted(a)\n    for k in range(n):\n        assert quickselect(a[:], k) == s[k]",
+      "note": "The standard library has no quickselect: heapq.nsmallest uses a heap and statistics.median sorts."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C++",
+      "where": "std::nth_element in <algorithm>; libstdc++ implements it as introselect, quickselect with a heap-select fallback past a depth limit."
+    },
+    {
+      "system": "NumPy",
+      "where": "np.partition and np.argpartition default to kind='introselect'; np.percentile and np.median call partition rather than sort."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Partitioned in place; random access lets it jump to the remaining range."
+    },
+    {
+      "id": "divide-and-conquer",
+      "role": "Partition, then continue in the one part that can hold rank k."
+    },
+    {
+      "term": "comparison",
+      "role": "Each element is compared with the pivot."
+    }
+  ],
+  "operations": [
+    {
+      "name": "select k-th smallest",
+      "time": "O(n)",
+      "note": "Expected, with random or median-of-three pivots; O(n^2) worst case. Median of medians makes the worst case O(n)."
+    }
+  ],
+  "space": "O(1) extra, iterative",
+  "advantages": [
+    "Expected O(n) for any rank, compared with O(n log n) for sorting and indexing.",
+    "In place and iterative: O(1) extra memory.",
+    "Leaves the array partitioned around rank k, so the k smallest are a[0..k) at no extra cost."
+  ],
+  "disadvantages": [
+    "Worst case O(n^2) with unlucky or adversarial pivots unless randomised or guarded (introselect, median of medians).",
+    "Reorders the input; copying first costs O(n) memory.",
+    "Answers one rank per call: many different ranks on the same data are cheaper after one sort."
+  ],
+  "often_used_with": [
+    {
+      "id": "quicksort",
+      "why": "Shares the partition step; quicksort recurses into both sides where quickselect recurses into one."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "binary-search",
+      "difference": "Binary search finds a value in an already sorted array in O(log n); quickselect finds a rank in an unsorted array in expected O(n)."
+    },
+    {
+      "id": "binary-heap",
+      "difference": "A heap gives the k smallest in O(n + k log n) and in sorted order; quickselect gives them in O(n) expected but unordered."
+    }
+  ]
+}

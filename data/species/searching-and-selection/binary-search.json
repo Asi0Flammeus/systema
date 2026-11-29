@@ -1,0 +1,117 @@
+{
+  "id": "binary-search",
+  "name": "Binary search",
+  "aliases": [
+    "half-interval search",
+    "bisection",
+    "lower bound search"
+  ],
+  "family": "searching-and-selection",
+  "level": "algorithm",
+  "tags": [
+    "search"
+  ],
+  "definition": "Searches a sorted sequence by comparing the target with the middle element of the current interval and discarding the half that cannot contain it, until the interval is empty. The general form returns the first position whose element is not less than the target (lower bound), which is also the insertion point.",
+  "diagnosis": "It requires the sequence to be sorted, or more generally a predicate that is false then true along it, and halves the candidate interval with each comparison: O(log n) comparisons and O(1) memory.",
+  "choose_when": "The data is already sorted in an array (or a monotone condition can be tested at any index) and you need membership, an insertion point or the boundary where a condition flips.",
+  "analogies": [
+    {
+      "title": "Finding a word in a paper dictionary",
+      "text": "Open in the middle, see whether the word comes before or after that page, and keep only the half that can hold it. A thousand-page dictionary takes about ten openings.",
+      "breaks": "People open near the right letter using prior knowledge (interpolation search); binary search always takes the exact middle."
+    },
+    {
+      "title": "Guess the number game",
+      "text": "'Higher or lower' answers let a guesser find a number between 1 and 100 in seven guesses by always picking the middle of what remains.",
+      "breaks": "The game has one secret number; lower-bound search must also handle duplicates and absent targets."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// First index i with a[i] >= x (a.length if none). a must be sorted.\nfunction lowerBound(a: readonly number[], x: number): number {\n  let lo = 0;\n  let hi = a.length; // search the half-open interval [lo, hi)\n  while (lo < hi) {\n    const mid = lo + ((hi - lo) >> 1);\n    if (a[mid] < x) lo = mid + 1;\n    else hi = mid;\n  }\n  return lo;\n}\n\nfunction binarySearch(a: readonly number[], x: number): number {\n  const i = lowerBound(a, x);\n  return i < a.length && a[i] === x ? i : -1;\n}\n\nconst primes = [2, 3, 5, 7, 11, 13, 17];\nconst at = binarySearch(primes, 11);  // 4\nconst slot = lowerBound(primes, 12);  // 5, where 12 would go",
+      "check": "if (at !== 4 || slot !== 5) throw new Error('basic');\nif (binarySearch(primes, 4) !== -1) throw new Error('absent');\nif (lowerBound([1, 2, 2, 2, 3], 2) !== 1) throw new Error('first dup');\nif (lowerBound([], 5) !== 0 || lowerBound(primes, 99) !== 7) throw new Error('ends');\nfor (let n = 0; n < 30; n++) {\n  const a = Array.from({ length: n }, (_, i) => 2 * i);\n  for (let x = -1; x <= 2 * n; x++) {\n    const want = a.findIndex((v) => v >= x);\n    const got = lowerBound(a, x);\n    if (got !== (want === -1 ? n : want)) throw new Error('lb ' + n + ' ' + x);\n  }\n}",
+      "note": "Using lo + (hi - lo) / 2 instead of (lo + hi) / 2 avoids the integer overflow that broke Java's Arrays.binarySearch until 2006."
+    },
+    {
+      "language": "python",
+      "code": "import bisect\n\nprimes = [2, 3, 5, 7, 11, 13, 17]\nslot = bisect.bisect_left(primes, 12)  # 5: first index with value >= 12\nbisect.insort(primes, 12)              # insert keeping the list sorted\n\n\ndef lower_bound(a: list, x) -> int:\n    lo, hi = 0, len(a)\n    while lo < hi:\n        mid = (lo + hi) // 2  # Python ints do not overflow\n        if a[mid] < x:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo\n\n\ndef first_true(lo: int, hi: int, pred) -> int:\n    # Same loop on any monotone predicate: false ... false true ... true\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if pred(mid):\n            hi = mid\n        else:\n            lo = mid + 1\n    return lo",
+      "check": "assert slot == 5 and primes == [2, 3, 5, 7, 11, 12, 13, 17]\nfor n in range(30):\n    a = sorted(i // 2 for i in range(n))\n    for x in range(-1, n):\n        assert lower_bound(a, x) == bisect.bisect_left(a, x)\nassert first_true(0, 100, lambda k: k * k >= 50) == 8"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "The bisect module (bisect_left, bisect_right, insort) implements lower and upper bound on any sorted sequence, in C as _bisect."
+    },
+    {
+      "system": "C++",
+      "where": "std::lower_bound, std::upper_bound, std::equal_range and std::binary_search in <algorithm> work on any sorted random-access range."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.Arrays.binarySearch and Collections.binarySearch return the index, or -(insertion point) - 1 when absent."
+    },
+    {
+      "system": "Git",
+      "where": "git bisect binary-searches the commit history for the first bad commit, using good and bad as the monotone predicate."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "Random access in O(1) is what makes jumping to the middle cheap."
+    },
+    {
+      "term": "comparison",
+      "role": "A total order consistent with the sorting, or a monotone predicate."
+    }
+  ],
+  "operations": [
+    {
+      "name": "lookup or lower bound",
+      "time": "O(log n)",
+      "note": "At most floor(log2 n) + 1 comparisons."
+    },
+    {
+      "name": "insert keeping the array sorted",
+      "time": "O(n)",
+      "note": "Finding the slot is O(log n); shifting elements is O(n)."
+    }
+  ],
+  "space": "O(1) iterative",
+  "advantages": [
+    "O(log n) worst case: 30 comparisons for a billion elements.",
+    "Works on a plain sorted array with no extra structure, so memory overhead is zero.",
+    "Generalises to any monotone predicate: square roots, the smallest capacity that fits, the first failing build."
+  ],
+  "disadvantages": [
+    "Requires sorted data; keeping an array sorted under inserts costs O(n) per insert.",
+    "Needs random access: on a linked list each jump to the middle costs O(n).",
+    "Off-by-one errors are common: closed versus half-open intervals and lower versus upper bound give different answers on duplicates."
+  ],
+  "often_used_with": [
+    {
+      "id": "insertion-sort",
+      "why": "Binary insertion sort finds each slot by binary search."
+    },
+    {
+      "id": "suffix-array",
+      "why": "Substring lookup in a suffix array is a binary search over sorted suffixes."
+    },
+    {
+      "id": "timsort",
+      "why": "Timsort's galloping mode ends with a binary search over the bracket found exponentially."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "binary-search-tree",
+      "difference": "A binary search tree stores the halving decisions as nodes so inserts are O(log n); binary search halves an array computed on the fly and inserts cost O(n)."
+    },
+    {
+      "id": "linear-search",
+      "difference": "Linear search needs no order and costs O(n); binary search needs sorted data and costs O(log n)."
+    }
+  ]
+}

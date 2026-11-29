@@ -1,0 +1,143 @@
+{
+  "id": "signed-integer",
+  "name": "Signed integer",
+  "aliases": [
+    "int",
+    "two's complement integer",
+    "int8_t to int64_t",
+    "i8 to i64"
+  ],
+  "family": "numeric-atoms",
+  "level": "primitive",
+  "definition": "A fixed-width integer that also represents negative values. Every current machine uses two's complement: in n bits the top bit weighs -2^(n-1) and bit i below it weighs +2^i, giving the range -2^(n-1) to 2^(n-1) - 1. Older encodings were sign-magnitude (a sign bit plus a magnitude) and ones' complement (negation inverts every bit); both have a +0 and a -0.",
+  "diagnosis": "The top bit has negative weight. Hence one zero, a range with one more negative than positive value, -x computed as ~x + 1, and signed addition done by the same adder as unsigned addition.",
+  "choose_when": "A whole-number quantity can be negative (an offset, a difference, a balance, a temperature) and fits a known width.",
+  "analogies": [
+    {
+      "title": "An odometer turned backwards",
+      "text": "Wind a four-digit odometer back one step from 0000 and it shows 9999. Two's complement agrees to call that pattern -1, 9998 -2, and so on: the upper half of the wheel's readings is read as the negatives.",
+      "breaks": "The odometer is decimal and the split point is a convention you impose; in binary the split is marked by the top bit itself."
+    },
+    {
+      "title": "A balance with one balloon",
+      "text": "Seven weights of 64 down to 1 gram press the pan down; the eighth is a balloon that lifts 128 grams. Hook the balloon on and add weights: the reading runs from -128 (balloon alone) to 127 (all weights, no balloon).",
+      "breaks": "A real balloon could lift any amount; here the negative weight is exactly the next power of two, which is what makes the adder work unchanged."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Two's complement, 8 bits: the top bit weighs -128, the rest 64..1.\nfunction decode8(bits: string): number {\n  let value = bits[0] === \"1\" ? -128 : 0;\n  for (let i = 1; i < 8; i++) {\n    if (bits[i] === \"1\") value += 2 ** (7 - i);\n  }\n  return value;\n}\n\nfunction encode8(value: number): string {\n  return (value & 0xff).toString(2).padStart(8, \"0\");\n}\n\n// Negation: invert every bit, add one, keep 8 bits.\nconst negate8 = (x: number): number => ((~x + 1) << 24) >> 24;\n\nconst i8 = new Int8Array(1);\ni8[0] = 127;\ni8[0] += 1; // -128: overflow wraps to the most negative value\nconst wrapped = i8[0];\n\nconst i32 = (2 ** 31) | 0; // -2147483648: | 0 reads as int32\nconst shifted = -7 >> 1; // -4: arithmetic shift rounds down\nconst divided = Math.trunc(-7 / 2); // -3: division truncates",
+      "check": "if (encode8(-6) !== '11111010') throw new Error(encode8(-6));\nif (decode8('11111010') !== -6) throw new Error('decode -6');\nif (decode8('10000000') !== -128 || decode8('01111111') !== 127) throw new Error('range');\nfor (let v = -128; v < 128; v++) if (decode8(encode8(v)) !== v) throw new Error('round trip ' + v);\nif (negate8(6) !== -6 || negate8(-128) !== -128) throw new Error('negate');\nif (wrapped !== -128) throw new Error('int8 wrap');\nif (i32 !== -2147483648) throw new Error('int32');\nif (shifted !== -4 || divided !== -3) throw new Error('shift vs divide');",
+      "note": "-128 has no positive partner in 8 bits, so negating it gives -128 again."
+    },
+    {
+      "language": "python",
+      "code": "# Read the low `bits` bits of raw as two's complement.\ndef decode(raw: int, bits: int) -> int:\n    sign = 1 << (bits - 1)\n    raw &= (1 << bits) - 1\n    return (raw ^ sign) - sign\n\n\ndef encode(value: int, bits: int) -> str:\n    return format(value & ((1 << bits) - 1), f\"0{bits}b\")\n\n\nminus_six = encode(-6, 8)          # \"11111010\"\nwrapped = decode(127 + 1, 8)       # -128\nsame_bits = (decode(0xFF, 8), 0xFF)  # (-1, 255)\npacked = (-6).to_bytes(1, \"big\", signed=True)  # b\"\\xfa\"\npython_not = ~5                    # -6: ~x == -x - 1\nfloor_shift = -7 >> 1              # -4, and -7 // 2 is -4 too",
+      "check": "assert minus_six == \"11111010\" and decode(0b11111010, 8) == -6\nassert all(decode(int(encode(v, 8), 2), 8) == v for v in range(-128, 128))\nassert wrapped == -128 and same_bits == (-1, 255)\nassert packed == b\"\\xfa\" and int.from_bytes(packed, \"big\", signed=True) == -6\nassert python_not == -6 and floor_shift == -4\nassert decode(2**31, 32) == -(2**31)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C and C++",
+      "where": "C++20 and C23 require two's complement for signed types; signed overflow stays undefined behaviour, so compilers may assume x + 1 > x."
+    },
+    {
+      "system": "Java",
+      "where": "byte, short, int and long are two's complement by the language specification, and overflow wraps silently."
+    },
+    {
+      "system": "JavaScript",
+      "where": "Bitwise operators convert their operands to int32 in two's complement; Int8Array, Int16Array and Int32Array store fixed-width signed values."
+    },
+    {
+      "system": "Python",
+      "where": "int has arbitrary precision, but bitwise operators behave as if it had infinitely many two's complement sign bits: ~5 == -6 and -1 & 0xFF == 255."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "bit",
+      "role": "n of them; the top one weighs -2^(n-1)."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "The same n bits; the signed value is the unsigned reading minus 2^n when the top bit is 1."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add, subtract, multiply",
+      "time": "O(1)",
+      "note": "The same instructions as unsigned; only the overflow condition differs."
+    },
+    {
+      "name": "negate",
+      "time": "O(1)",
+      "note": "~x + 1; the most negative value maps to itself."
+    },
+    {
+      "name": "compare",
+      "time": "O(1)",
+      "note": "Needs the signed comparison: as signed, 0xFF (-1) is less than 0x01."
+    },
+    {
+      "name": "arithmetic shift right",
+      "time": "O(1)",
+      "note": "Copies the sign bit in, so it rounds toward minus infinity, unlike C division, which truncates toward zero."
+    }
+  ],
+  "space": "n / 8 bytes: 1, 2, 4 or 8",
+  "bit_layout": {
+    "width_bits": 8,
+    "width_note": "Same scheme at 8, 16, 32 and 64 bits (int8_t..int64_t, i8..i64, Java byte, short, int, long): -128..127, -32768..32767, about +-2.1e9, about +-9.2e18. Drawn at 8 bits.",
+    "fields": [
+      {
+        "name": "sign",
+        "bits": 1,
+        "meaning": "Weighs -128. Set exactly when the value is negative."
+      },
+      {
+        "name": "value",
+        "bits": 7,
+        "meaning": "Weighs 64 down to 1, added to the sign's weight. Not a magnitude: -1 is 1 1111111."
+      }
+    ],
+    "example": {
+      "value": "-6",
+      "bits": "1 1111010",
+      "note": "-128 + 122 = -6. Also 6 is 00000110; invert to 11111001, add one: 11111010."
+    }
+  },
+  "advantages": [
+    "One zero and one adder: signed and unsigned addition, subtraction and multiplication (low half) are the same instruction.",
+    "Exact: every whole number in range has exactly one pattern, evenly spaced, unlike a float.",
+    "Sign test is one bit: x < 0 exactly when the top bit is 1."
+  ],
+  "disadvantages": [
+    "Overflow is undefined behaviour in C and C++ and wraps silently in Java, so 2147483647 + 1 is either unpredictable or -2147483648.",
+    "Asymmetric range: abs(INT_MIN) and INT_MIN / -1 overflow.",
+    "Right shift and division disagree on negatives: in Java, and with mainstream C compilers, -7 >> 1 is -4 while -7 / 2 is -3.",
+    "Mixed with unsigned in C, it is converted to unsigned, so (int)-1 > (unsigned)0 is true."
+  ],
+  "often_used_with": [
+    {
+      "id": "prefix-sum",
+      "why": "Prefix sums and their differences are signed, since a range sum of mixed values can be negative."
+    },
+    {
+      "id": "binary-search",
+      "why": "The midpoint lo + (hi - lo) / 2 avoids the signed overflow of (lo + hi) / 2 on large indices."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "unsigned-integer",
+      "difference": "Same bits, same adder; the top bit weighs -2^(n-1) instead of +2^(n-1), which changes comparison, division, right shift and the range."
+    },
+    {
+      "id": "float64",
+      "difference": "A signed integer is exact and evenly spaced within its range and overflows past it; a float covers a vastly larger range by rounding to values spaced by magnitude."
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "id": "token-bucket",
+  "name": "Token bucket",
+  "aliases": [],
+  "family": "resilience-patterns",
+  "level": "algorithm",
+  "tags": [
+    "resilience",
+    "rate-limiting"
+  ],
+  "definition": "A rate limiter holding up to a capacity of tokens that refill continuously at a fixed rate; a request is admitted only if it can remove its cost in tokens, otherwise it is rejected or delayed. It allows bursts up to the capacity while holding the long-run rate to the refill rate.",
+  "diagnosis": "Two independent parameters, burst size (capacity) and sustained rate (refill), with credit saved up while idle; an admitted request never waits, it either takes tokens now or is refused.",
+  "choose_when": "You must cap the average rate of requests to a resource but still let a client that was quiet send a short burst at once.",
+  "analogies": [
+    {
+      "title": "Arcade token cup",
+      "text": "A machine drops one token into your cup every second (refill) and the cup holds ten (capacity); each game costs a token, so you can play ten games in a row after a break, then one per second.",
+      "breaks": "Real tokens are discrete; implementations usually track a fractional count and refill lazily on each request."
+    },
+    {
+      "title": "Phone data allowance with rollover",
+      "text": "You get 1 GB of data per week and unused data rolls over up to a 3 GB ceiling: after quiet weeks you can binge, but over time you average 1 GB a week.",
+      "breaks": "A data plan resets on a calendar; a bucket refills continuously."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class TokenBucket {\n  private tokens: number;\n  private last: number;\n\n  constructor(\n    private readonly capacity: number,\n    private readonly perSecond: number,\n    private readonly now: () => number, // milliseconds\n  ) {\n    this.tokens = capacity;\n    this.last = now();\n  }\n\n  tryTake(cost = 1): boolean {\n    const t = this.now();\n    const earned = ((t - this.last) / 1000) * this.perSecond;\n    this.tokens = Math.min(this.capacity, this.tokens + earned);\n    this.last = t;\n    if (this.tokens < cost) return false;\n    this.tokens -= cost;\n    return true;\n  }\n}\n\nconst limiter = new TokenBucket(10, 5, () => performance.now());",
+      "check": "let t = 0;\nconst b = new TokenBucket(3, 1, () => t);\nconst burst = [b.tryTake(), b.tryTake(), b.tryTake(), b.tryTake()];\nif (burst.join() !== \"true,true,true,false\") throw new Error(\"burst \" + burst);\nt = 500;\nif (b.tryTake()) throw new Error(\"half a token is not enough\");\nt = 1000;\nif (!b.tryTake()) throw new Error(\"one token after one second\");\nt = 60_000;\nlet n = 0;\nwhile (b.tryTake()) n++;\nif (n !== 3) throw new Error(\"idle credit must be capped: \" + n);\nif (!limiter.tryTake(10) || limiter.tryTake(10)) throw new Error(\"cost\");"
+    },
+    {
+      "language": "python",
+      "code": "import time\nfrom collections.abc import Callable\n\n\nclass TokenBucket:\n    def __init__(self, capacity: float, per_second: float,\n                 now: Callable[[], float] = time.monotonic) -> None:\n        self.capacity = capacity\n        self.per_second = per_second\n        self.now = now\n        self.tokens = capacity\n        self.last = now()\n\n    def try_take(self, cost: float = 1.0) -> bool:\n        t = self.now()\n        earned = (t - self.last) * self.per_second\n        self.tokens = min(self.capacity, self.tokens + earned)\n        self.last = t\n        if self.tokens < cost:\n            return False\n        self.tokens -= cost\n        return True",
+      "check": "clock = [0.0]\nb = TokenBucket(2, 4, now=lambda: clock[0])\nassert [b.try_take() for _ in range(3)] == [True, True, False]\nclock[0] = 0.25\nassert b.try_take() and not b.try_take()\nclock[0] = 100.0\nassert sum(b.try_take() for _ in range(5)) == 2"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Linux traffic control",
+      "where": "The tbf queueing discipline (Token Bucket Filter), configured with rate, burst and latency, shapes outgoing traffic on an interface."
+    },
+    {
+      "system": "Go",
+      "where": "golang.org/x/time/rate.Limiter implements a token bucket: rate.NewLimiter(r, b) with Allow, Reserve and Wait."
+    },
+    {
+      "system": "Amazon API Gateway",
+      "where": "Request throttling uses a token bucket per account, stage or usage plan, with a steady-state rate and a burst limit."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "float64",
+      "role": "The fractional token count, refilled lazily from elapsed time."
+    },
+    {
+      "term": "monotonic clock",
+      "role": "Elapsed time drives the refill; injected so tests control it."
+    }
+  ],
+  "operations": [
+    {
+      "name": "try take",
+      "time": "O(1)",
+      "note": "Lazy refill from the elapsed time; no background timer."
+    }
+  ],
+  "space": "O(1) per bucket: a token count and a timestamp",
+  "advantages": [
+    "Constant time and two numbers of state per client, so a limiter can keep millions of buckets.",
+    "Burst size and sustained rate are tuned independently.",
+    "Requests within budget are admitted immediately, adding no latency."
+  ],
+  "disadvantages": [
+    "Allows a burst of capacity requests at once, which the downstream must be able to absorb.",
+    "Across several servers each needs its own share of the rate or a shared store, which adds a network round trip.",
+    "Bursty output: unlike a leaky bucket used as a queue, it does not smooth traffic to a constant rate."
+  ],
+  "often_used_with": [
+    {
+      "id": "retry-with-backoff",
+      "why": "A client refused by the limiter (HTTP 429) waits with backoff before trying again."
+    },
+    {
+      "id": "middleware",
+      "why": "Servers apply the limiter as a middleware layer keyed by client, before any handler runs."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "sliding-window",
+      "difference": "A sliding-window limiter counts requests in the last T seconds and allows no saved-up credit; a token bucket lets idle time accumulate into a burst up to its capacity."
+    },
+    {
+      "id": "debounce",
+      "difference": "Debounce collapses a burst into one call after it ends; a token bucket admits the burst, up to capacity, and refuses the rest."
+    }
+  ]
+}

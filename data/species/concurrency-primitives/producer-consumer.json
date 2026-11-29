@@ -1,0 +1,117 @@
+{
+  "id": "producer-consumer",
+  "name": "Producer-consumer",
+  "aliases": [
+    "bounded buffer",
+    "work queue"
+  ],
+  "family": "concurrency-primitives",
+  "level": "pattern",
+  "tags": [
+    "synchronization",
+    "backpressure",
+    "concurrency"
+  ],
+  "definition": "Producers put items into a shared bounded buffer and consumers take them out, each item going to exactly one consumer; a producer waits while the buffer is full and a consumer waits while it is empty. The two sides never call each other and run at their own speeds.",
+  "diagnosis": "A bounded buffer between the sides with both waits: full blocks producers (backpressure), empty parks consumers, and each item is delivered once.",
+  "choose_when": "Work is generated and processed at different, varying rates by separate threads or tasks, and the producer must be slowed rather than allowed to queue without limit.",
+  "analogies": [
+    {
+      "title": "Bakery cooling rack",
+      "text": "Bakers (producers) put trays on a rack with a fixed number of slots (bounded buffer); packers (consumers) take trays off. When the rack is full the bakers wait; when it is empty the packers do.",
+      "breaks": "Any packer may take any tray; a buffer usually releases items in FIFO order."
+    },
+    {
+      "title": "Restaurant pass",
+      "text": "Cooks place finished plates on the pass (buffer) and waiters take them; each plate goes to one waiter, and a crowded pass makes the cooks hold the next plate.",
+      "breaks": "Plates go cold; items in a buffer wait for as long as it takes."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "class Channel<T> {\n  private items: T[] = [];\n  private takers: ((item: T) => void)[] = [];\n  private putters: (() => void)[] = [];\n\n  constructor(private readonly capacity: number) {}\n\n  get size(): number {\n    return this.items.length;\n  }\n\n  async put(item: T): Promise<void> {\n    while (this.items.length >= this.capacity) {\n      await new Promise<void>((wake) => this.putters.push(wake));\n    }\n    const taker = this.takers.shift();\n    if (taker) taker(item); // a consumer is already waiting\n    else this.items.push(item);\n  }\n\n  async take(): Promise<T> {\n    if (this.items.length > 0) {\n      const item = this.items.shift()!;\n      this.putters.shift()?.(); // room for one producer\n      return item;\n    }\n    return new Promise<T>((resolve) => this.takers.push(resolve));\n  }\n}",
+      "check": "const ch = new Channel<number>(2);\nlet high = 0;\nconst producer = (async () => {\n  for (let i = 1; i <= 6; i++) { await ch.put(i); high = Math.max(high, ch.size); }\n})();\nconst got: number[] = [];\nconst consumer = (async () => {\n  for (let i = 0; i < 6; i++) got.push(await ch.take());\n})();\nawait Promise.all([producer, consumer]);\nif (got.join() !== \"1,2,3,4,5,6\") throw new Error(\"order \" + got);\nif (high > 2) throw new Error(\"buffer exceeded capacity: \" + high);\nconst empty = new Channel<string>(1);\nconst later = empty.take();\nawait empty.put(\"x\");\nif ((await later) !== \"x\") throw new Error(\"waiting taker not served\");"
+    },
+    {
+      "language": "python",
+      "code": "import threading\nfrom collections import deque\n\n\nclass BoundedBuffer:\n    \"\"\"What queue.Queue(maxsize=n) does, with the same two conditions.\"\"\"\n\n    def __init__(self, capacity: int) -> None:\n        self.items: deque[int] = deque()\n        self.capacity = capacity\n        lock = threading.Lock()\n        self.not_full = threading.Condition(lock)\n        self.not_empty = threading.Condition(lock)\n\n    def put(self, item: int) -> None:\n        with self.not_full:\n            while len(self.items) >= self.capacity:\n                self.not_full.wait()\n            self.items.append(item)\n            self.not_empty.notify()\n\n    def take(self) -> int:\n        with self.not_empty:\n            while not self.items:\n                self.not_empty.wait()\n            item = self.items.popleft()\n            self.not_full.notify()\n            return item",
+      "check": "buf = BoundedBuffer(3)\ngot = []\ndef produce(start):\n    for i in range(start, start + 100):\n        buf.put(i)\n        assert len(buf.items) <= 3\ndef consume():\n    for _ in range(100):\n        got.append(buf.take())\nts = [threading.Thread(target=produce, args=(k * 100,)) for k in range(2)]\nts += [threading.Thread(target=consume) for _ in range(2)]\nfor t in ts:\n    t.start()\nfor t in ts:\n    t.join(timeout=5)\nassert sorted(got) == list(range(200)), len(got)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "queue.Queue in Lib/queue.py holds a deque guarded by one mutex with not_empty and not_full conditions; maxsize bounds it."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.concurrent.BlockingQueue: put blocks when full and take when empty; ArrayBlockingQueue is the bounded array version."
+    },
+    {
+      "system": "Go",
+      "where": "A buffered channel make(chan T, n): send blocks when n items are buffered, receive blocks when none are."
+    },
+    {
+      "system": "Linux",
+      "where": "A pipe is a bounded kernel buffer (64 KiB by default): write(2) blocks when it is full and read(2) when it is empty."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "ring-buffer",
+      "role": "Fixed-capacity FIFO storage for the items in flight."
+    },
+    {
+      "id": "mutex",
+      "role": "Serializes every access to the buffer's indices."
+    },
+    {
+      "term": "condition variable",
+      "role": "Lets producers sleep until not full and consumers until not empty, without spinning."
+    }
+  ],
+  "operations": [
+    {
+      "name": "put",
+      "time": "O(1)",
+      "note": "Excluding time spent waiting while the buffer is full."
+    },
+    {
+      "name": "take",
+      "time": "O(1)",
+      "note": "Excluding time spent waiting while the buffer is empty."
+    }
+  ],
+  "space": "O(capacity)",
+  "advantages": [
+    "Backpressure is automatic: a fast producer is slowed to the consumers' pace instead of exhausting memory.",
+    "Producers and consumers can be added or removed independently, scaling the slow side.",
+    "Absorbs bursts up to the buffer size without either side waiting."
+  ],
+  "disadvantages": [
+    "Shutdown needs a protocol (a sentinel item, a close flag), or consumers block forever on an empty buffer.",
+    "Items are lost if the process dies while they sit in an in-memory buffer.",
+    "Each item goes to one consumer, so per-key ordering across several consumers is not preserved."
+  ],
+  "often_used_with": [
+    {
+      "id": "worker-pool",
+      "why": "A pool's workers are the consumers of a shared task queue that callers produce into."
+    },
+    {
+      "id": "pipeline",
+      "why": "Each link between two concurrent pipeline stages is a bounded producer-consumer buffer."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "publish-subscribe",
+      "difference": "In producer-consumer each item is taken by exactly one consumer; in publish-subscribe every subscriber of a topic gets its own copy."
+    },
+    {
+      "id": "worker-pool",
+      "difference": "Producer-consumer is the hand-off through a buffer; a worker pool is one use of it, with a fixed set of reusable consumers that run submitted tasks."
+    }
+  ]
+}

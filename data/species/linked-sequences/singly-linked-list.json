@@ -1,0 +1,131 @@
+{
+  "id": "singly-linked-list",
+  "name": "Singly linked list",
+  "aliases": [
+    "linked list",
+    "forward list",
+    "singly linked list"
+  ],
+  "family": "linked-sequences",
+  "level": "concrete",
+  "definition": "A sequence of separately allocated nodes, each holding one element and a pointer to the next node, reached from a head pointer and ended by a null pointer. Nodes are mutable: links are rewired in place to insert or remove.",
+  "diagnosis": "One forward pointer per node and in-place mutation: you can insert or delete after a node you hold in O(1), but you cannot step backwards, so deleting a node you hold needs its predecessor.",
+  "choose_when": "You insert and remove at the front or right after nodes you already hold, never index by position, and want each element to stay at a fixed address while the list changes.",
+  "analogies": [
+    {
+      "title": "Treasure hunt",
+      "text": "Each clue (node) holds a prize and tells you where the next clue is hidden. You start from the first clue (head) and the last clue says the hunt is over (null).",
+      "breaks": "Hiding a new clue in a real hunt means rewriting the previous clue; the list does exactly that, but you cannot read the hunt backwards."
+    },
+    {
+      "title": "Conga line",
+      "text": "Each dancer holds the shoulders of the one in front. A newcomer can cut in behind any dancer by taking their place in one grip, without anyone else moving.",
+      "breaks": "In a conga line the dancer can turn around and see who is behind; a node cannot see its predecessor."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type ListNode<T> = { value: T; next: ListNode<T> | null };\n\nclass SinglyLinkedList<T> {\n  head: ListNode<T> | null = null;\n  size = 0;\n\n  pushFront(value: T): ListNode<T> {\n    this.head = { value, next: this.head };\n    this.size++;\n    return this.head;\n  }\n\n  // O(1): only the known node's pointer changes.\n  insertAfter(node: ListNode<T>, value: T): ListNode<T> {\n    node.next = { value, next: node.next };\n    this.size++;\n    return node.next;\n  }\n\n  removeAfter(node: ListNode<T>): T | undefined {\n    const gone = node.next;\n    if (!gone) return undefined;\n    node.next = gone.next;\n    this.size--;\n    return gone.value;\n  }\n\n  // Reverse in place by turning every next pointer around.\n  reverse(): void {\n    let prev: ListNode<T> | null = null;\n    let cur = this.head;\n    while (cur) {\n      const next: ListNode<T> | null = cur.next;\n      cur.next = prev;\n      prev = cur;\n      cur = next;\n    }\n    this.head = prev;\n  }\n\n  *[Symbol.iterator](): Iterator<T> {\n    for (let n = this.head; n; n = n.next) yield n.value;\n  }\n}",
+      "check": "const l = new SinglyLinkedList<number>();\nconst n3 = l.pushFront(3);\nl.pushFront(2);\nconst n1 = l.pushFront(1);\nl.insertAfter(n1, 9);\nif ([...l].join() !== '1,9,2,3') throw new Error('insertAfter');\nif (l.removeAfter(n1) !== 9) throw new Error('removeAfter');\nif (l.removeAfter(n3) !== undefined) throw new Error('tail remove');\nl.reverse();\nif ([...l].join() !== '3,2,1' || l.size !== 3) throw new Error('reverse');\nif (l.head !== n3) throw new Error('nodes should be reused');"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\nfrom typing import Iterator, Optional\n\n\n@dataclass\nclass Node:\n    value: int\n    next: Optional[\"Node\"] = None\n\n\nclass SinglyLinkedList:\n    def __init__(self) -> None:\n        self.head: Optional[Node] = None\n\n    def push_front(self, value: int) -> Node:\n        self.head = Node(value, self.head)\n        return self.head\n\n    def insert_after(self, node: Node, value: int) -> Node:\n        node.next = Node(value, node.next)\n        return node.next\n\n    def remove(self, value: int) -> bool:\n        # O(n): with no back pointer, walk to find the predecessor.\n        prev: Optional[Node] = None\n        cur = self.head\n        while cur is not None and cur.value != value:\n            prev, cur = cur, cur.next\n        if cur is None:\n            return False\n        if prev is None:\n            self.head = cur.next\n        else:\n            prev.next = cur.next\n        return True\n\n    def __iter__(self) -> Iterator[int]:\n        cur = self.head\n        while cur is not None:\n            yield cur.value\n            cur = cur.next",
+      "check": "s = SinglyLinkedList()\nfor v in (4, 3, 1):\n    s.push_front(v)\nfirst = s.head\nassert first is not None\ns.insert_after(first, 2)\nassert list(s) == [1, 2, 3, 4]\nassert s.remove(1) and s.remove(4) and not s.remove(7)\nassert list(s) == [2, 3]"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "C++",
+      "where": "std::forward_list is a singly linked list; it offers insert_after and erase_after but no push_back or size() in O(1)."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.HashMap chains colliding entries through HashMap.Node.next, a singly linked list per bucket (converted to a tree past 8 entries)."
+    },
+    {
+      "system": "Linux kernel",
+      "where": "include/linux/llist.h provides a lock-free singly linked list (llist_add, llist_del_all) used by IRQ work queues."
+    },
+    {
+      "system": "glibc malloc",
+      "where": "tcache and fastbin free lists are singly linked lists threaded through the freed chunks themselves."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "pointer",
+      "role": "Each node stores the address of the next node."
+    },
+    {
+      "id": "null",
+      "role": "The last node's next pointer is null, which ends the list."
+    },
+    {
+      "term": "heap allocation",
+      "role": "Each node is allocated separately, so nodes never move when the list changes."
+    }
+  ],
+  "operations": [
+    {
+      "name": "push or pop at the head",
+      "time": "O(1)"
+    },
+    {
+      "name": "insert or delete after a known node",
+      "time": "O(1)"
+    },
+    {
+      "name": "delete a known node",
+      "time": "O(n)",
+      "note": "The predecessor must be found by walking from the head (or the value copied from the successor)."
+    },
+    {
+      "name": "access the i-th element",
+      "time": "O(i)"
+    },
+    {
+      "name": "append at the tail",
+      "time": "O(1) with a tail pointer",
+      "note": "O(n) without one."
+    }
+  ],
+  "space": "O(n), one pointer per element plus allocator overhead per node",
+  "advantages": [
+    "Insertion and deletion next to a held node cost O(1) and never move other elements.",
+    "Element addresses are stable, so pointers into the list stay valid while it changes.",
+    "Only one pointer of overhead per node, half of a doubly linked list.",
+    "Nodes can be embedded in the elements themselves (intrusive list), needing no separate allocation."
+  ],
+  "disadvantages": [
+    "O(i) to reach position i; no binary search is possible.",
+    "Nodes are scattered in memory, so traversal misses the cache far more than an array scan.",
+    "Cannot traverse backwards or delete a held node without its predecessor.",
+    "Per-node allocation costs time and memory (allocator headers often exceed the payload for small elements)."
+  ],
+  "often_used_with": [
+    {
+      "id": "chained-hash-table",
+      "why": "Each bucket of a chained hash table is a singly linked list of colliding entries."
+    },
+    {
+      "id": "stack",
+      "why": "Push and pop at the head give a stack with O(1) worst case and no reallocation."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "doubly-linked-list",
+      "difference": "A doubly linked list adds a prev pointer to each node, which makes deleting a held node and walking backwards O(1)."
+    },
+    {
+      "id": "cons-list",
+      "difference": "A singly linked list is mutated in place; a cons list is immutable, so prepending creates a new head that shares the old list as its tail."
+    },
+    {
+      "id": "dynamic-array",
+      "difference": "A dynamic array stores elements contiguously with O(1) index access; a linked list has O(n) index access but O(1) insertion beside a known node."
+    }
+  ]
+}

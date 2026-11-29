@@ -1,0 +1,99 @@
+{
+  "id": "counting-sort",
+  "name": "Counting sort",
+  "aliases": [
+    "key-indexed counting",
+    "distribution counting"
+  ],
+  "family": "sorting",
+  "level": "algorithm",
+  "tags": [
+    "sorting"
+  ],
+  "definition": "A non-comparison sort for items whose keys are integers in a known range [0, k): it counts how many items have each key, turns the counts into starting offsets by a prefix sum, and writes every item directly to its offset. Placing items in input order makes it stable.",
+  "diagnosis": "No two elements are ever compared: the key is used as an array index, so the cost is O(n + k) and the comparison-sort lower bound of n log n does not apply.",
+  "choose_when": "Keys are small integers (bytes, grades, ages, digit positions of a radix sort) and the key range k is not much larger than the number of items n.",
+  "analogies": [
+    {
+      "title": "Pigeonholes in a mail room",
+      "text": "Each letter carries a box number; the clerk first counts letters per box to know how many slots each box needs on the outgoing shelf, then walks the pile once and drops each letter into the next free slot of its box.",
+      "breaks": "A mail room has physical boxes even when empty; here each empty key still costs one counter and one step of the prefix sum."
+    },
+    {
+      "title": "Seating by ticket row",
+      "text": "Before the doors open, the usher counts tickets sold per row and so knows where each row starts. Guests then go straight to their row in arrival order, without comparing tickets with anyone.",
+      "breaks": "Rows exist physically in a theatre; the algorithm needs the full range of possible keys known in advance."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Stable sort of items by an integer key in [0, k).\nfunction countingSort<T>(\n  items: T[],\n  key: (x: T) => number,\n  k: number,\n): T[] {\n  const start = new Array<number>(k + 1).fill(0);\n  for (const x of items) start[key(x) + 1]++;\n  // prefix sum: start[v] = number of items with a key below v\n  for (let v = 0; v < k; v++) start[v + 1] += start[v];\n  const out = new Array<T>(items.length);\n  for (const x of items) out[start[key(x)]++] = x;\n  return out;\n}\n\nconst grades: [string, number][] = [\n  ['ann', 3], ['bob', 1], ['cid', 3], ['dee', 0], ['eve', 1],\n];\nconst byGrade = countingSort(grades, (g) => g[1], 5);\n// dee 0, bob 1, eve 1, ann 3, cid 3",
+      "check": "const names = byGrade.map((g) => g[0]).join(' ');\nif (names !== 'dee bob eve ann cid') throw new Error('order ' + names);\nconst nums = [9, 0, 4, 4, 1, 9, 2, 0, 7];\nconst s = countingSort(nums, (x) => x, 10).join();\nif (s !== '0,0,1,2,4,4,7,9,9') throw new Error('nums ' + s);\nif (countingSort([], (x: number) => x, 3).length !== 0) throw new Error('empty');"
+    },
+    {
+      "language": "python",
+      "code": "from itertools import accumulate\n\n\ndef counting_sort(items: list, key, k: int) -> list:\n    counts = [0] * k\n    for x in items:\n        counts[key(x)] += 1\n    start = [0, *accumulate(counts)]  # start[v]: first slot of key v\n    out = [None] * len(items)\n    for x in items:\n        v = key(x)\n        out[start[v]] = x\n        start[v] += 1\n    return out\n\n\n# LSD radix sort: one stable counting pass per byte, lowest first.\ndef radix_sort_u16(nums: list[int]) -> list[int]:\n    for shift in (0, 8):\n        nums = counting_sort(nums, lambda x: (x >> shift) & 0xFF, 256)\n    return nums",
+      "check": "import random\ng = random.Random(3)\ndata = [g.randrange(65536) for _ in range(500)]\nassert radix_sort_u16(data) == sorted(data)\npeople = [(\"ann\", 3), (\"bob\", 1), (\"cid\", 3), (\"dee\", 0)]\nout = counting_sort(people, lambda p: p[1], 4)\nassert [p[0] for p in out] == [\"dee\", \"bob\", \"ann\", \"cid\"]",
+      "note": "Radix sort is correct only because every counting pass is stable."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "NumPy",
+      "where": "np.sort(kind='stable') uses radix sort, built from counting passes, for integer types of 16 bits or less (bool, int8, uint8, int16, uint16) since NumPy 1.17."
+    },
+    {
+      "system": "bzip2",
+      "where": "blocksort.c (mainSort) counts the occurrences of every 2-byte prefix in a frequency table and turns them into bucket offsets before sorting the rotations inside each bucket."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "One counter per possible key, then the output array the items are written into."
+    },
+    {
+      "id": "prefix-sum",
+      "role": "Turns per-key counts into the first output slot of each key."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "The key must be a small non-negative integer so it can index the counter array."
+    }
+  ],
+  "operations": [
+    {
+      "name": "sort n items with keys in [0, k)",
+      "time": "O(n + k)",
+      "space": "O(n + k)"
+    }
+  ],
+  "space": "O(n + k): the output array and k + 1 counters",
+  "advantages": [
+    "Linear time O(n + k): beats every comparison sort when k is O(n).",
+    "Stable, which makes it the per-digit pass of LSD radix sort.",
+    "Running time depends only on n and k, never on the input order."
+  ],
+  "disadvantages": [
+    "Only for integer keys in a known, small range; sorting 32-bit keys directly would need 2^32 counters.",
+    "Needs an O(n) output buffer plus O(k) counters; not in place.",
+    "Cost O(k) is paid even for a few items with a large key range."
+  ],
+  "often_used_with": [
+    {
+      "id": "prefix-sum",
+      "why": "The counts become output offsets through an exclusive prefix sum."
+    },
+    {
+      "id": "suffix-array",
+      "why": "Suffix array builders such as prefix doubling and SA-IS sort ranks with counting or bucket passes."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "quicksort",
+      "difference": "Quicksort and other comparison sorts work for any total order at O(n log n); counting sort never compares, works only for small integer keys, and costs O(n + k)."
+    }
+  ]
+}

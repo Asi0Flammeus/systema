@@ -1,0 +1,96 @@
+{
+  "id": "bridge",
+  "name": "Bridge",
+  "aliases": [
+    "handle/body",
+    "pimpl (C++ variant)"
+  ],
+  "family": "structural-patterns",
+  "level": "pattern",
+  "tags": [
+    "gof",
+    "structural"
+  ],
+  "definition": "A pattern that splits a concept into two class hierarchies, an Abstraction that clients use and an Implementor interface it delegates to, joined by a reference, so that each hierarchy can be extended without touching the other. GoF intent: decouple an abstraction from its implementation so that the two can vary independently.",
+  "diagnosis": "Two independent hierarchies linked by composition: refined Abstractions call only the Implementor interface, so adding a refinement or an implementation is one new class, not one per combination.",
+  "choose_when": "A concept varies along two independent axes (shape and rendering backend, message kind and transport) and subclassing would multiply classes as the product of both.",
+  "analogies": [
+    {
+      "title": "Remote control and television",
+      "text": "The remote is the Abstraction (basic or advanced remote), the television brand is the Implementor, and the infrared protocol is the bridge: any remote model drives any brand that speaks the protocol.",
+      "breaks": "Real remotes need brand-specific codes; a software bridge relies on one common Implementor interface."
+    },
+    {
+      "title": "Light switch and wiring",
+      "text": "The switch on the wall (toggle, dimmer, timer) is the Abstraction, the circuit behind it (incandescent, LED driver) is the Implementor; electricians change one without replacing the other."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Implementor: the low-level axis.\ninterface Renderer {\n  circle(x: number, y: number, r: number): string;\n}\n\n// ConcreteImplementors\nclass SvgRenderer implements Renderer {\n  circle(x: number, y: number, r: number): string {\n    return `<circle cx=\"${x}\" cy=\"${y}\" r=\"${r}\"/>`;\n  }\n}\nclass TextRenderer implements Renderer {\n  circle(x: number, y: number, r: number): string {\n    return `circle at (${x},${y}) radius ${r}`;\n  }\n}\n\n// Abstraction: holds the bridge to an Implementor.\nabstract class Shape {\n  constructor(protected readonly renderer: Renderer) {}\n  abstract draw(): string;\n}\n\n// RefinedAbstractions: written once, work with every Renderer.\nclass Circle extends Shape {\n  constructor(renderer: Renderer, private readonly r: number) {\n    super(renderer);\n  }\n  draw(): string {\n    return this.renderer.circle(0, 0, this.r);\n  }\n}\nclass Dot extends Shape {\n  draw(): string {\n    return this.renderer.circle(0, 0, 1);\n  }\n}",
+      "check": "const svg = new Circle(new SvgRenderer(), 5).draw();\nif (svg !== '<circle cx=\"0\" cy=\"0\" r=\"5\"/>') throw new Error(svg);\nconst txt = new Dot(new TextRenderer()).draw();\nif (txt !== \"circle at (0,0) radius 1\") throw new Error(txt);",
+      "note": "2 shapes x 2 renderers = 4 behaviours from 4 classes; with inheritance alone it would be 4 subclasses, and n x m in general."
+    },
+    {
+      "language": "python",
+      "code": "from abc import ABC, abstractmethod\n\n\nclass Renderer(ABC):  # Implementor\n    @abstractmethod\n    def circle(self, x: float, y: float, r: float) -> str: ...\n\n\nclass SvgRenderer(Renderer):  # ConcreteImplementor\n    def circle(self, x: float, y: float, r: float) -> str:\n        return f'<circle cx=\"{x}\" cy=\"{y}\" r=\"{r}\"/>'\n\n\nclass TextRenderer(Renderer):  # ConcreteImplementor\n    def circle(self, x: float, y: float, r: float) -> str:\n        return f\"circle at ({x},{y}) radius {r}\"\n\n\nclass Shape(ABC):  # Abstraction\n    def __init__(self, renderer: Renderer) -> None:\n        self.renderer = renderer\n\n    @abstractmethod\n    def draw(self) -> str: ...\n\n\nclass Circle(Shape):  # RefinedAbstraction\n    def __init__(self, renderer: Renderer, r: float) -> None:\n        super().__init__(renderer)\n        self.r = r\n\n    def draw(self) -> str:\n        return self.renderer.circle(0, 0, self.r)\n\n\nclass Dot(Shape):  # RefinedAbstraction\n    def draw(self) -> str:\n        return self.renderer.circle(0, 0, 1)",
+      "check": "assert Circle(SvgRenderer(), 5).draw() == '<circle cx=\"0\" cy=\"0\" r=\"5\"/>'\nassert Dot(TextRenderer()).draw() == \"circle at (0,0) radius 1\"\nassert Circle(TextRenderer(), 2).draw() == \"circle at (0,0) radius 2\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Java AWT",
+      "where": "Each java.awt.Component delegates platform drawing and events to a java.awt.peer.ComponentPeer, with one peer implementation per windowing toolkit."
+    },
+    {
+      "system": "JDBC",
+      "where": "Application code is written against java.sql.Connection and Statement; each vendor driver supplies the implementation behind those interfaces."
+    },
+    {
+      "system": "C++",
+      "where": "The pimpl idiom (a class holding a pointer to a private Impl) is a degenerate bridge used to keep implementation changes out of the header and the ABI."
+    }
+  ],
+  "primitives": [
+    {
+      "term": "interface",
+      "role": "The Implementor contract that every backend fulfils and that the Abstraction calls."
+    },
+    {
+      "term": "object composition",
+      "role": "The Abstraction holds a reference to an Implementor instead of inheriting from it."
+    }
+  ],
+  "operations": [],
+  "advantages": [
+    "Classes grow as n + m instead of n x m when both axes gain variants.",
+    "The Implementor can be chosen or swapped at run time, for example by configuration.",
+    "Implementation changes do not force clients of the Abstraction to recompile (the pimpl use)."
+  ],
+  "disadvantages": [
+    "Adds an indirection and a second hierarchy, which is pure cost when only one axis actually varies.",
+    "The Implementor interface must be the common denominator of all backends; a feature one backend lacks is hard to expose.",
+    "The split has to be decided up front; retrofitting it onto an existing inheritance tree is a large refactor."
+  ],
+  "often_used_with": [
+    {
+      "id": "abstract-factory",
+      "why": "An abstract factory can create the matching Implementor and hand it to the Abstraction, so clients never name a backend."
+    },
+    {
+      "id": "dependency-injection",
+      "why": "The Implementor is typically injected into the Abstraction's constructor."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "adapter",
+      "difference": "A bridge is designed before both sides exist so they can evolve separately; an adapter is added afterwards to make two existing, incompatible interfaces fit."
+    },
+    {
+      "id": "strategy",
+      "difference": "Strategy swaps one algorithm inside a single context class; bridge separates a whole abstraction hierarchy from a whole implementation hierarchy, both of which are subclassed."
+    }
+  ]
+}

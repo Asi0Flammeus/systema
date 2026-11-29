@@ -1,0 +1,120 @@
+{
+  "id": "lru-cache",
+  "name": "LRU cache",
+  "aliases": [
+    "least recently used cache"
+  ],
+  "family": "hash-tables",
+  "level": "concrete",
+  "tags": [
+    "hashing"
+  ],
+  "definition": "A bounded key-value store built from a hash map whose values are nodes of a doubly linked list ordered by recency of use: every get or put moves the entry's node to the front, and inserting beyond capacity evicts the node at the back.",
+  "diagnosis": "Exact least-recently-used eviction in O(1): the hash map finds the node, and the doubly linked list lets that node be unlinked and moved to the front without a scan.",
+  "choose_when": "You cache results in bounded memory and recent use is the best predictor of the next use.",
+  "analogies": [
+    {
+      "title": "Desk with a stack of folders",
+      "text": "Whenever you use a folder you put it back on top of the stack (move to front). When the desk is full, the folder at the bottom, untouched the longest, goes back to the archive (eviction). Labels on the folders let you pull one out of the middle directly (the hash map).",
+      "breaks": "Pulling a folder from the middle of a real stack disturbs its neighbours; unlinking a list node touches only two pointers."
+    },
+    {
+      "title": "Phone's recent apps screen",
+      "text": "Opening an app moves its card to the front of the recents list, and when memory runs out the system closes the app whose card is furthest back.",
+      "breaks": "Phones also weigh memory use and foreground services; an LRU cache looks only at recency."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Node<K, V> = {\n  key: K; value: V; prev: Node<K, V>; next: Node<K, V>;\n};\n\nclass LruCache<K, V> {\n  private map = new Map<K, Node<K, V>>();\n  private head = {} as Node<K, V>; // sentinel: head.next is newest\n\n  constructor(private capacity: number) {\n    this.head.prev = this.head.next = this.head;\n  }\n\n  private unlink(n: Node<K, V>): void {\n    n.prev.next = n.next;\n    n.next.prev = n.prev;\n  }\n\n  private pushFront(n: Node<K, V>): void {\n    n.prev = this.head;\n    n.next = this.head.next;\n    this.head.next.prev = n;\n    this.head.next = n;\n  }\n\n  get(key: K): V | undefined {\n    const n = this.map.get(key);\n    if (!n) return undefined;\n    this.unlink(n);\n    this.pushFront(n);\n    return n.value;\n  }\n\n  put(key: K, value: V): void {\n    const old = this.map.get(key);\n    if (old) this.unlink(old);\n    const n = { key, value } as Node<K, V>;\n    this.map.set(key, n);\n    this.pushFront(n);\n    if (this.map.size > this.capacity) {\n      const lru = this.head.prev; // oldest sits just before the sentinel\n      this.unlink(lru);\n      this.map.delete(lru.key);\n    }\n  }\n}",
+      "check": "const c = new LruCache<string, number>(2);\nc.put(\"a\", 1);\nc.put(\"b\", 2);\nif (c.get(\"a\") !== 1) throw new Error(\"get a\");\nc.put(\"c\", 3); // evicts b, the least recently used\nif (c.get(\"b\") !== undefined) throw new Error(\"b should be evicted\");\nif (c.get(\"a\") !== 1 || c.get(\"c\") !== 3) throw new Error(\"kept\");\nc.put(\"a\", 10); // update refreshes a, so c is now oldest\nc.put(\"d\", 4);\nif (c.get(\"c\") !== undefined || c.get(\"a\") !== 10) throw new Error(\"order\");\nif (c.get(\"d\") !== 4) throw new Error(\"d\");",
+      "note": "A JavaScript Map also remembers insertion order, so delete-then-set on it gives LRU too; the explicit list shows the mechanism."
+    },
+    {
+      "language": "python",
+      "code": "from collections import OrderedDict\nfrom functools import lru_cache\nfrom typing import Any\n\n\n@lru_cache(maxsize=128)  # C dict plus circular doubly linked list\ndef square(n: int) -> int:\n    return n * n\n\n\n# OrderedDict is itself a hash map over a doubly linked list.\nclass LruCache:\n    def __init__(self, capacity: int) -> None:\n        self.capacity = capacity\n        self.data: OrderedDict[Any, Any] = OrderedDict()\n\n    def get(self, key: Any) -> Any:\n        if key not in self.data:\n            return None\n        self.data.move_to_end(key)  # O(1) relink to the newest end\n        return self.data[key]\n\n    def put(self, key: Any, value: Any) -> None:\n        self.data[key] = value\n        self.data.move_to_end(key)\n        if len(self.data) > self.capacity:\n            self.data.popitem(last=False)  # drop the oldest",
+      "check": "c = LruCache(2)\nc.put(\"a\", 1)\nc.put(\"b\", 2)\nassert c.get(\"a\") == 1\nc.put(\"c\", 3)\nassert c.get(\"b\") is None and c.get(\"a\") == 1 and c.get(\"c\") == 3\nc.put(\"a\", 10)\nc.put(\"d\", 4)\nassert c.get(\"c\") is None and c.get(\"a\") == 10 and c.get(\"d\") == 4\nfor i in [1, 2, 1]:\n    square(i)\ninfo = square.cache_info()\nassert (info.hits, info.misses) == (1, 2)"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "functools.lru_cache (Modules/_functoolsmodule.c) keeps a dict from argument key to a link of a circular doubly linked list, moving a link to the front on every hit."
+    },
+    {
+      "system": "Java",
+      "where": "java.util.LinkedHashMap with accessOrder = true and an overridden removeEldestEntry is an LRU cache: a hash table whose entries are also threaded on a doubly linked list."
+    },
+    {
+      "system": "memcached",
+      "where": "Items are found through a hash table (assoc.c) and kept on per-slab-class doubly linked LRU lists (items.c), split into hot, warm and cold segments since version 1.5."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "doubly-linked-list",
+      "role": "Orders entries by recency; unlink and push-front are O(1) given the node."
+    },
+    {
+      "id": "chained-hash-table",
+      "role": "Maps a key to its list node so a hit needs no scan (any hash map works)."
+    },
+    {
+      "id": "pointer",
+      "role": "Each map value is a pointer to a list node; each node points to its neighbours."
+    }
+  ],
+  "operations": [
+    {
+      "name": "get",
+      "time": "O(1)",
+      "note": "Average, from the hash lookup; the relink is O(1) worst case."
+    },
+    {
+      "name": "put (insert or update)",
+      "time": "O(1)",
+      "note": "Average; may evict exactly one entry."
+    },
+    {
+      "name": "evict least recently used",
+      "time": "O(1)"
+    }
+  ],
+  "space": "O(c) for capacity c: one map entry plus one list node with two pointers per item",
+  "advantages": [
+    "Every operation is O(1), including finding the eviction victim.",
+    "Memory is bounded by a fixed entry count chosen up front.",
+    "Adapts to a shifting working set without any tuning parameter besides capacity."
+  ],
+  "disadvantages": [
+    "Every hit writes (two pointer relinks), so a shared LRU needs a lock even for reads; this is why large caches approximate it (CLOCK, sampling).",
+    "One large sequential scan flushes the whole working set, since each scanned item becomes most recent.",
+    "Two pointers and a map entry per item cost more memory than the cached value when values are small.",
+    "Ignores frequency: an item used a thousand times is evicted after capacity newer one-off items."
+  ],
+  "often_used_with": [
+    {
+      "id": "memoization",
+      "why": "Bounding a memo table with LRU eviction is exactly what functools.lru_cache does."
+    },
+    {
+      "id": "cache-aside",
+      "why": "The in-process tier of a cache-aside read path is commonly an LRU cache."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "cache-aside",
+      "difference": "Cache-aside is the access pattern (read the cache, on a miss load from the source and fill it); an LRU cache is a data structure that decides which entry to drop when full."
+    },
+    {
+      "id": "memoization",
+      "difference": "Memoization is the technique of reusing a function's earlier results; an LRU cache is one bounded store it can use, and memoization often keeps everything instead."
+    },
+    {
+      "id": "doubly-linked-list",
+      "difference": "The list alone gives O(1) relink but O(n) lookup by key; the LRU cache is the list plus a hash map pointing into it."
+    }
+  ]
+}

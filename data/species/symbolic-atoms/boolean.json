@@ -1,0 +1,128 @@
+{
+  "id": "boolean",
+  "name": "Boolean",
+  "aliases": [
+    "bool",
+    "truth value"
+  ],
+  "family": "symbolic-atoms",
+  "level": "primitive",
+  "definition": "The type with exactly two values, false and true: the result of a comparison and the input of a conditional branch. Logically it needs one bit, but most languages store it in a whole byte (C _Bool, C++ bool, Rust bool, Go bool) holding 0 for false and 1 for true.",
+  "diagnosis": "Two values that mean a truth, not a number: the type restricts the stored pattern to 0 or 1 (in Rust any other byte in a bool is undefined behaviour) and it is what if and while consume.",
+  "choose_when": "A value answers exactly one yes or no question (is the file open, did validation pass) and the type system should keep it out of arithmetic.",
+  "analogies": [
+    {
+      "title": "A checkbox on a form",
+      "text": "The box is ticked or not, and the question printed next to it gives the tick its meaning. The box takes a whole square of paper although it records a single yes or no, just as a bool takes a whole byte.",
+      "breaks": "A paper form can carry a half-erased tick; a valid boolean has no third state, and a tri-state answer needs an enum."
+    },
+    {
+      "title": "A railway switch",
+      "text": "The points send the train left or right and nothing else. The branch instruction reads the boolean the way the train reads the points: the value exists only to pick one of two tracks."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// typeof true === \"boolean\": exactly two values.\nconst ready: boolean = 3 > 2;\n\n// Truthiness is not boolean: these coercions are where bugs live.\nconst coerced = [0, \"\", \"0\", \"false\", [], null].map(Boolean);\n// [false, false, true, true, true, false]\n\n// Stored as one byte, 0 or 1, in a typed array.\nconst flags = new Uint8Array(3);\nflags[1] = Number(true);\n\n// Packed at one bit each when there are many.\nfunction pack(values: boolean[]): number {\n  return values.reduce((word, v, i) => (v ? word | (1 << i) : word), 0);\n}\n\nfunction unpack(word: number, count: number): boolean[] {\n  return Array.from({ length: count }, (_, i) => ((word >> i) & 1) === 1);\n}\n\n// && and || short-circuit: the right side runs only if needed.\nlet calls = 0;\nconst touch = (): boolean => {\n  calls++;\n  return true;\n};\nconst skipped = ready || touch(); // touch never runs",
+      "check": "if (ready !== true || typeof ready !== 'boolean') throw new Error('ready');\nif (coerced.join(',') !== 'false,false,true,true,true,false') throw new Error(coerced.join(','));\nif (flags.join('') !== '010') throw new Error('flags');\nif (pack([true, false, true, true]) !== 0b1101) throw new Error('pack');\nif (unpack(0b1101, 4).join(',') !== 'true,false,true,true') throw new Error('unpack');\nif (!skipped || calls !== 0) throw new Error('short circuit');"
+    },
+    {
+      "language": "python",
+      "code": "import struct\n\n# bool is a subclass of int with exactly two instances.\nis_int = isinstance(True, int)    # True\ntotal = True + True               # 2: arithmetic still works\nas_byte = struct.pack(\"?\", True)  # b\"\\x01\": one byte\n\n# Truthiness: empty containers, 0 and None are false.\ntruthy = [bool(x) for x in (0, \"\", \"0\", [], [0], None)]\n# [False, False, True, False, True, False]\n\n\ndef pack(values: list[bool]) -> int:\n    word = 0\n    for i, v in enumerate(values):\n        if v:\n            word |= 1 << i\n    return word\n\n\ncalls: list[int] = []\nresult = False and calls.append(1)  # right side never runs",
+      "check": "assert is_int and total == 2 and as_byte == b\"\\x01\"\nassert struct.unpack(\"?\", b\"\\x00\") == (False,)\nassert truthy == [False, False, True, False, True, False]\nassert pack([True, False, True, True]) == 0b1101\nassert result is False and calls == []\nassert type(True) is bool and bool.__mro__[1] is int"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Python",
+      "where": "bool is a subclass of int with the two instances True and False (PEP 285), so True + True == 2."
+    },
+    {
+      "system": "C",
+      "where": "C99 added _Bool and <stdbool.h>; converting any nonzero value to _Bool yields 1. C23 makes bool, true and false keywords."
+    },
+    {
+      "system": "Rust",
+      "where": "bool is one byte, and only the patterns 0x00 and 0x01 are valid; any other byte in a bool is undefined behaviour."
+    },
+    {
+      "system": "C++",
+      "where": "std::vector<bool> is specialised to pack one bit per element, so its operator[] returns a proxy object rather than a bool&."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "bit",
+      "role": "The one bit that carries the value."
+    },
+    {
+      "id": "byte",
+      "role": "The usual storage unit, so that each boolean has an address; the other 7 bits are zero."
+    }
+  ],
+  "operations": [
+    {
+      "name": "not, and, or, xor",
+      "time": "O(1)",
+      "note": "&& and || evaluate the right operand only when the left does not already decide the result."
+    },
+    {
+      "name": "branch on it",
+      "time": "O(1)",
+      "note": "A mispredicted branch costs about 10 to 20 cycles on modern CPUs."
+    }
+  ],
+  "space": "1 byte in most languages; 1 bit when packed",
+  "bit_layout": {
+    "width_bits": 8,
+    "width_note": "Logically 1 bit. Stored as one byte in C, C++, Rust and Go so it is addressable; packed one bit per flag in bit arrays; Win32 BOOL is a 32-bit int.",
+    "fields": [
+      {
+        "name": "padding",
+        "bits": 7,
+        "meaning": "Always zero in a valid value."
+      },
+      {
+        "name": "value",
+        "bits": 1,
+        "meaning": "1 for true, 0 for false."
+      }
+    ],
+    "example": {
+      "value": "true",
+      "bits": "0000000 1"
+    }
+  },
+  "advantages": [
+    "The type says the value is a yes or no answer, so a compiler can reject bool + bool or a bool passed where a count is expected (in Rust, Java, Swift).",
+    "Branches and logical operators consume it directly, with short-circuit evaluation of && and ||.",
+    "Packs at one bit per value when a bit array holds many of them."
+  ],
+  "disadvantages": [
+    "Seven of the eight stored bits are wasted when it lives in its own byte.",
+    "Two or more booleans that describe one state (isLoading, isError) admit combinations that make no sense; an enum tag names only the valid states.",
+    "Call sites like setVisible(true, false) do not say what each argument means.",
+    "In C, Python and JavaScript non-boolean values convert silently (truthiness), so \"false\" is true."
+  ],
+  "often_used_with": [
+    {
+      "id": "bit-array",
+      "why": "Many booleans are stored as a bit array, one bit each, instead of one byte each."
+    },
+    {
+      "id": "bloom-filter",
+      "why": "A Bloom filter's answer is a boolean with one-sided error: false is certain, true is probable."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "bit",
+      "difference": "A bit is a binary digit whose meaning comes from its position; a boolean is a typed truth value, usually a whole byte, that conditions consume."
+    },
+    {
+      "id": "enum-tag",
+      "difference": "A boolean is the special case of exactly two alternatives named false and true; as soon as a third state appears (unknown, pending) an enum tag is the right atom."
+    }
+  ]
+}

@@ -76,7 +76,8 @@ other relation is carried by a cross-link.
 | `analogies[]` | at least 2 | `{ title, text, breaks? }`. `breaks` says where the analogy stops being true. |
 | `implementations[]` | TypeScript and Python | `{ language, code, check, note? }`. `code` is shown; `check` is appended and executed by `scripts/check-snippets.ts`, never shown. |
 | `specimens[]` | at least 1 | `{ system, where }`: where it lives in a well-known system. |
-| `primitives[]` | yes (may be empty) | What it is built from: `{ id, role }` links a lower species; `{ term, role }` names a primitive outside the registry (a pointer, a hash function). |
+| `primitives[]` | yes (may be empty) | What it is built from: `{ id, role }` links a lower species; `{ term, role }` names a primitive outside the registry (a hash function, a comparison). |
+| `fulfilled_by[]` | abstract types only | `{ id, role }`: the concrete structures that fulfil this contract. |
 | `operations[]` | yes (may be empty) | `{ name, time, space?, note? }`: cost of the core operations. |
 | `space` | no | Space of the whole. |
 | `advantages[]`, `disadvantages[]` | at least 2 each | Plain sentences. |
@@ -130,12 +131,18 @@ In Code, `pattern` covers every named arrangement that recurs inside code (desig
 recursion or two pointers, shapes of flow such as a pipeline); `algorithm` is a finite recipe with a defined input,
 output and cost. What kind of pattern it is goes in `tags` and in the family.
 
-**Down and up the chain are the same link read both ways.** `primitives` points down (what this is built from). The
-app derives the way up ("used by") by reversing it, so the two can never disagree.
+**A contract is fulfilled by layouts, not built from them.** A stack is not made of a dynamic array; a dynamic array
+is one way to keep the stack contract. So an abstract species lists its layouts in `fulfilled_by`, and `primitives`
+keeps one meaning everywhere: what this thing is made of. The validator rejects a layout in a contract's
+`primitives`, and anything but a concrete structure in `fulfilled_by`.
 
-**Every data species bottoms out in atoms.** Following `primitives` links by id from any card of the Data kingdom
-must reach an atom. The validator checks it ("unrooted" otherwise), which keeps the registry honest about what each
-thing is finally made of: a binary heap is a dynamic array, which is an array, which is bytes addressed by a pointer.
+**Down and up the chain are the same link read both ways.** `primitives` and `fulfilled_by` are stored once. The app
+derives the reverse directions ("used by", "fulfils") from them, so the two can never disagree.
+
+**Every data species rests on atoms.** Following `primitives` links (and, for a contract, `fulfilled_by`) from any
+card of the Data kingdom must reach an atom. The validator checks it ("unrooted" otherwise), which keeps the registry
+honest about what each thing is finally made of: a binary heap is a dynamic array, which is an array, which is bytes
+addressed by a pointer.
 
 **Links carry a sentence.** `primitives[].role`, `often_used_with[].why`, `confused_with[].difference`. A bare link
 says two things are related; the sentence says how, which is what a shared vocabulary needs.

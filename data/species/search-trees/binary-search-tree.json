@@ -1,0 +1,118 @@
+{
+  "id": "binary-search-tree",
+  "name": "Binary search tree",
+  "aliases": [
+    "BST",
+    "ordered binary tree",
+    "sorted binary tree"
+  ],
+  "family": "search-trees",
+  "level": "concrete",
+  "definition": "A binary tree of nodes, each holding a key and up to two child pointers, in which every key in a node's left subtree is less than the node's key and every key in its right subtree is greater. Without the qualifier it means the plain, unbalanced tree: insertions and deletions follow the order and nothing restores the shape.",
+  "diagnosis": "The left-less-than-node-less-than-right order holds over whole subtrees, not just between parent and child, so a lookup discards one subtree per step and in-order traversal is sorted; its height depends on insertion order and can reach n.",
+  "choose_when": "You need an ordered map or set in a teaching or prototype setting, or keys arrive in random order and worst-case guarantees do not matter.",
+  "analogies": [
+    {
+      "title": "Guess-the-number game",
+      "text": "Each question 'is it lower or higher than 50?' is a node, and the answer sends you down one branch, ruling out everything on the other side. The tree is the full plan of questions.",
+      "breaks": "A clever player always picks the middle; a plain BST keeps whatever splits the insertion order happened to produce."
+    },
+    {
+      "title": "Library signposts",
+      "text": "At each junction a sign says 'A to M left, N to Z right', and every shelf down the left corridor really is before every shelf down the right one. Following signs reaches any book without visiting most aisles.",
+      "breaks": "Libraries plan their corridors to be even; inserting books in alphabetical order into a BST builds one endless corridor."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "type Node = { key: number; left: Node | null; right: Node | null };\n\nfunction insert(t: Node | null, key: number): Node {\n  if (!t) return { key, left: null, right: null };\n  if (key < t.key) t.left = insert(t.left, key);\n  else if (key > t.key) t.right = insert(t.right, key);\n  return t;\n}\n\nfunction contains(t: Node | null, key: number): boolean {\n  while (t && t.key !== key) t = key < t.key ? t.left : t.right;\n  return t !== null;\n}\n\nfunction remove(t: Node | null, key: number): Node | null {\n  if (!t) return null;\n  if (key < t.key) t.left = remove(t.left, key);\n  else if (key > t.key) t.right = remove(t.right, key);\n  else if (!t.left) return t.right;\n  else if (!t.right) return t.left;\n  else {\n    let s = t.right; // successor: leftmost key of the right subtree\n    while (s.left) s = s.left;\n    t.key = s.key;\n    t.right = remove(t.right, s.key);\n  }\n  return t;\n}\n\nfunction* inOrder(t: Node | null): Generator<number> {\n  if (!t) return;\n  yield* inOrder(t.left);\n  yield t.key;\n  yield* inOrder(t.right);\n}",
+      "check": "let root: Node | null = null;\nfor (const k of [50, 30, 70, 20, 40, 60, 80, 35]) root = insert(root, k);\nif ([...inOrder(root)].join() !== \"20,30,35,40,50,60,70,80\") {\n  throw new Error(\"order\");\n}\nif (!contains(root, 35) || contains(root, 36)) throw new Error(\"contains\");\nroot = remove(root, 30); // two children\nroot = remove(root, 20); // leaf\nroot = remove(root, 50); // the root\nif ([...inOrder(root)].join() !== \"35,40,60,70,80\") throw new Error(\"rm\");\nconst h = (t: Node | null): number => t ? 1 + Math.max(h(t.left), h(t.right)) : 0;\nlet chain: Node | null = null;\nfor (let k = 1; k <= 100; k++) chain = insert(chain, k);\nif (h(chain) !== 100) throw new Error(\"sorted input should degenerate\");"
+    },
+    {
+      "language": "python",
+      "code": "from dataclasses import dataclass\nfrom typing import Iterator, Optional\n\n\n@dataclass\nclass Node:\n    key: int\n    left: Optional[\"Node\"] = None\n    right: Optional[\"Node\"] = None\n\n\ndef insert(t: Optional[Node], key: int) -> Node:\n    if t is None:\n        return Node(key)\n    if key < t.key:\n        t.left = insert(t.left, key)\n    elif key > t.key:\n        t.right = insert(t.right, key)\n    return t\n\n\ndef contains(t: Optional[Node], key: int) -> bool:\n    while t is not None and t.key != key:\n        t = t.left if key < t.key else t.right\n    return t is not None\n\n\ndef remove(t: Optional[Node], key: int) -> Optional[Node]:\n    if t is None:\n        return None\n    if key < t.key:\n        t.left = remove(t.left, key)\n    elif key > t.key:\n        t.right = remove(t.right, key)\n    elif t.left is None or t.right is None:\n        return t.left or t.right\n    else:\n        s = t.right\n        while s.left is not None:  # successor: leftmost on the right\n            s = s.left\n        t.key = s.key\n        t.right = remove(t.right, s.key)\n    return t\n\n\ndef in_order(t: Optional[Node]) -> Iterator[int]:\n    if t is not None:\n        yield from in_order(t.left)\n        yield t.key\n        yield from in_order(t.right)",
+      "check": "root = None\nfor k in [50, 30, 70, 20, 40, 60, 80, 35]:\n    root = insert(root, k)\nassert list(in_order(root)) == [20, 30, 35, 40, 50, 60, 70, 80]\nassert contains(root, 35) and not contains(root, 36)\nfor k in (30, 20, 50):\n    root = remove(root, k)\nassert list(in_order(root)) == [35, 40, 60, 70, 80]\n\n\ndef height(t):\n    return 0 if t is None else 1 + max(height(t.left), height(t.right))\n\n\nchain = None\nfor k in range(1, 101):\n    chain = insert(chain, k)\nassert height(chain) == 100"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "POSIX C library",
+      "where": "tsearch, tfind, tdelete and twalk in search.h are the system's binary search tree interface; glibc balances it as a red-black tree."
+    },
+    {
+      "system": "C++ and Java standard libraries",
+      "where": "std::map, std::set and java.util.TreeMap are binary search trees under a red-black balance rule; their lower_bound, ceilingKey and in-order iteration all rely on the BST order."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "pointer",
+      "role": "Each node points to its left and right children (null when absent)."
+    },
+    {
+      "term": "comparison",
+      "role": "A total order on keys decides whether to go left or right."
+    }
+  ],
+  "operations": [
+    {
+      "name": "search",
+      "time": "O(h)",
+      "note": "h is the height: O(log n) on average for random insertion order, O(n) worst case (sorted input)."
+    },
+    {
+      "name": "insert",
+      "time": "O(h)"
+    },
+    {
+      "name": "delete",
+      "time": "O(h)",
+      "note": "A node with two children is replaced by its in-order successor."
+    },
+    {
+      "name": "min, max, predecessor, successor",
+      "time": "O(h)"
+    },
+    {
+      "name": "in-order traversal",
+      "time": "O(n)",
+      "space": "O(h)"
+    }
+  ],
+  "space": "O(n): one key and two pointers per node",
+  "advantages": [
+    "Supports ordered operations a hash table cannot: range queries, nearest key, min and max, sorted iteration.",
+    "Insert and delete touch one root-to-leaf path and never move other nodes.",
+    "Simple enough to write correctly from memory, and the base every balanced variant extends."
+  ],
+  "disadvantages": [
+    "Sorted or nearly sorted input degenerates it into a linked list with O(n) operations.",
+    "Two pointers per key and a pointer chase per level make it slower than a sorted array or B-tree for lookups.",
+    "Repeated deletion by successor skews the tree towards one side even for random keys."
+  ],
+  "often_used_with": [
+    {
+      "id": "binary-search",
+      "why": "Searching a BST is binary search with the halving points fixed by the tree shape instead of computed from indices."
+    },
+    {
+      "id": "ordered-map",
+      "why": "A search tree is the usual implementation of the ordered map contract."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "binary-heap",
+      "difference": "A BST orders left subtree < node < right subtree, so it supports search; a heap orders only parent against children, so it finds just the extreme."
+    },
+    {
+      "id": "binary-search",
+      "difference": "Binary search is an algorithm over a sorted array; a binary search tree is a linked structure that also allows O(h) inserts and deletes."
+    },
+    {
+      "id": "red-black-tree",
+      "difference": "A red-black tree is a binary search tree plus a colouring rule that keeps the height under 2 log2(n + 1); a plain BST has no bound."
+    }
+  ]
+}

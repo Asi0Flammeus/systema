@@ -1,0 +1,117 @@
+{
+  "id": "sliding-window",
+  "name": "Sliding window",
+  "aliases": [
+    "moving window",
+    "rolling window"
+  ],
+  "family": "scanning-techniques",
+  "level": "pattern",
+  "tags": [
+    "technique",
+    "scanning"
+  ],
+  "definition": "Maintains an aggregate (sum, counts, maximum, set of characters) over a contiguous range of a sequence that moves forward: adding the element entering at the right and removing the one leaving at the left updates the aggregate without recomputing it. The window has a fixed length, or grows and shrinks to keep a condition true.",
+  "diagnosis": "The aggregate must support removal of the oldest element (or be paired with a structure such as a monotonic deque that makes removal cheap), so each element enters once and leaves once: O(n) total instead of O(nk).",
+  "choose_when": "You need a statistic of every contiguous range of length k (moving average, rate in the last minute), or the longest or shortest subarray satisfying a condition that stays true when the range shrinks.",
+  "analogies": [
+    {
+      "title": "A train window",
+      "text": "Through a train window you see a fixed stretch of landscape; each second a tree enters on one side and one leaves on the other, and you never need to look at the whole line again.",
+      "breaks": "You see the trees at once; the algorithm must keep a summary it can update by one entry and one exit."
+    },
+    {
+      "title": "A caterpillar on a branch",
+      "text": "The front end stretches forward while the condition allows it; when it is violated, the back end catches up until the body is valid again. Neither end ever goes backwards.",
+      "breaks": "A caterpillar has a maximum length; a variable window may stretch over the whole sequence."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// Fixed length k: moving sums of every window, O(n) in total.\nfunction windowSums(a: readonly number[], k: number): number[] {\n  const out: number[] = [];\n  let sum = 0;\n  for (let i = 0; i < a.length; i++) {\n    sum += a[i];                    // enters on the right\n    if (i >= k) sum -= a[i - k];    // leaves on the left\n    if (i >= k - 1) out.push(sum);\n  }\n  return out;\n}\n\n// Variable length: longest substring with no repeated character.\nfunction longestUnique(s: string): number {\n  const lastSeen = new Map<string, number>();\n  let left = 0;\n  let best = 0;\n  for (let right = 0; right < s.length; right++) {\n    const prev = lastSeen.get(s[right]);\n    if (prev !== undefined && prev >= left) left = prev + 1; // shrink\n    lastSeen.set(s[right], right);\n    best = Math.max(best, right - left + 1);\n  }\n  return best;\n}\n\nconst sums = windowSums([1, 3, 2, 6, -1, 4, 1, 8, 2], 5);\n// [11, 14, 12, 18, 14]\nconst run = longestUnique('abcabcbb'); // 3, \"abc\"",
+      "check": "if (sums.join() !== '11,14,12,18,14') throw new Error('sums ' + sums);\nif (run !== 3) throw new Error('run ' + run);\nif (longestUnique('pwwkew') !== 3 || longestUnique('') !== 0) throw new Error('more');\nif (longestUnique('abba') !== 2) throw new Error('stale index');\nif (windowSums([1, 2], 3).length !== 0) throw new Error('short');"
+    },
+    {
+      "language": "python",
+      "code": "from collections import deque\n\n\ndef window_max(a: list[int], k: int) -> list[int]:\n    # Monotonic deque of indices: values decrease from front to back,\n    # so the front is the window's maximum and removal is O(1).\n    dq: deque[int] = deque()\n    out = []\n    for i, x in enumerate(a):\n        while dq and a[dq[-1]] <= x:\n            dq.pop()  # can never be a maximum again\n        dq.append(i)\n        if dq[0] <= i - k:\n            dq.popleft()  # fell out of the window\n        if i >= k - 1:\n            out.append(a[dq[0]])\n    return out\n\n\nmaxes = window_max([1, 3, -1, -3, 5, 3, 6, 7], 3)\n# [3, 3, 5, 5, 6, 7]",
+      "check": "import random\nassert maxes == [3, 3, 5, 5, 6, 7]\ng = random.Random(4)\nfor n in range(1, 40):\n    a = [g.randrange(10) for _ in range(n)]\n    for k in range(1, n + 1):\n        want = [max(a[i:i + k]) for i in range(n - k + 1)]\n        assert window_max(a, k) == want",
+      "note": "Maximum cannot be un-added, hence the deque; a sum or a count can simply be subtracted."
+    }
+  ],
+  "specimens": [
+    {
+      "system": "pandas",
+      "where": "DataFrame.rolling(window).sum() and .mean() update a running total as each row enters and the oldest leaves (pandas/_libs/window/aggregations.pyx) instead of re-summing each window."
+    },
+    {
+      "system": "zlib",
+      "where": "DEFLATE's LZ77 stage searches for repeated strings only within a sliding window of the last 32 KiB of input."
+    },
+    {
+      "system": "Redis rate limiters",
+      "where": "A sliding-window log limiter stores request timestamps in a sorted set, drops entries older than the window with ZREMRANGEBYSCORE, and counts the rest with ZCARD."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "two-pointers",
+      "role": "The left and right edges of the window are two forward-only cursors."
+    },
+    {
+      "id": "deque",
+      "role": "Holds the window's elements, or a monotonic subset of them, with O(1) removal at both ends."
+    },
+    {
+      "term": "invertible aggregate",
+      "role": "A summary from which the leaving element can be subtracted (sum, count, histogram)."
+    }
+  ],
+  "operations": [
+    {
+      "name": "all windows of length k over n elements",
+      "time": "O(n)",
+      "note": "Each element is added once and removed once; versus O(nk) recomputing."
+    },
+    {
+      "name": "sliding maximum or minimum",
+      "time": "O(n)",
+      "note": "Amortized O(1) per step with a monotonic deque."
+    }
+  ],
+  "space": "O(k) for the window contents, O(1) for an invertible aggregate",
+  "advantages": [
+    "O(n) for statistics over every window, independent of the window length k.",
+    "Works on streams: only the window, not the history, has to be kept.",
+    "Variable windows find the longest or shortest valid subarray in one pass when the condition is monotone under shrinking."
+  ],
+  "disadvantages": [
+    "Needs an aggregate that supports removal; maximum, median or distinct count need an auxiliary deque, heap or hash map.",
+    "Floating-point running sums accumulate rounding error over long streams unless periodically recomputed or compensated.",
+    "Variable windows only work when shrinking the window can restore the condition; 'subarray with sum exactly k' over negative numbers needs prefix sums instead."
+  ],
+  "often_used_with": [
+    {
+      "id": "deque",
+      "why": "A monotonic deque gives the window maximum or minimum in amortized O(1)."
+    },
+    {
+      "id": "ring-buffer",
+      "why": "A fixed-length window over a stream is kept in a ring buffer of k slots."
+    },
+    {
+      "id": "rabin-karp",
+      "why": "Rabin-Karp's rolling hash is a sliding-window aggregate over characters."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "prefix-sum",
+      "difference": "A prefix sum precomputes once and then answers any range in O(1); a sliding window answers only consecutive ranges as it moves, but needs only O(k) memory and works on streams."
+    },
+    {
+      "id": "two-pointers",
+      "difference": "Two pointers compares the elements under its cursors; a sliding window maintains a summary of everything between them."
+    }
+  ]
+}

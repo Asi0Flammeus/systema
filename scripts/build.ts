@@ -19,9 +19,9 @@ const config: { title: string; description: string; tabs: Record<string, string>
 const HTML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (char) => HTML_ESCAPES[char]);
 
-// Shipped species: the hidden checks stay behind (they are for check-snippets.ts), and so does the draft field nature.
+// Shipped species: the hidden checks stay behind (they are for check-snippets.ts).
 const present = new Set(registry.species.map((entry) => entry.id));
-const species = registry.species.map(({ nature: _nature, ...entry }) => ({
+const species = registry.species.map((entry) => ({
   ...entry,
   implementations: entry.implementations.map(({ check: _check, ...shown }) => shown),
   // Only with --allow-missing can a link point at a species that has no file yet; the page shows what exists.

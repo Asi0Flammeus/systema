@@ -1,0 +1,119 @@
+{
+  "id": "count-min-sketch",
+  "name": "Count-min sketch",
+  "aliases": [
+    "CM sketch"
+  ],
+  "family": "probabilistic-summaries",
+  "level": "concrete",
+  "tags": [
+    "probabilistic",
+    "streaming"
+  ],
+  "definition": "A d by w table of counters with one hash function per row that estimates how often each item occurred in a stream. Each occurrence adds to one counter per row, and the estimate for an item is the minimum of its d counters, which never undercounts and, with w = ceil(e / epsilon) and d = ceil(ln(1 / delta)), overcounts by at most epsilon times the stream total with probability 1 - delta.",
+  "diagnosis": "Counters, not bits, in d independent rows, read back with a minimum: collisions can only inflate a counter, so the smallest one is the tightest upper bound. The error is relative to the whole stream total, so rare items are estimated badly and heavy hitters well.",
+  "choose_when": "You must track per-item frequencies over a stream with too many distinct items to keep a counter each, and an overestimate bounded by a small fraction of the total is acceptable.",
+  "analogies": [
+    {
+      "title": "Several shared tally sheets",
+      "text": "Each of d clerks keeps a sheet of w tally boxes and, for every visitor, marks the box their own rule assigns to that name. To ask how many times Ana came, read her box on each sheet and take the smallest: every box also holds marks from strangers sharing it, but the least crowded box is closest to the truth.",
+      "breaks": "Clerks could write names next to marks; the sketch keeps only numbers, so it cannot list which items it has seen."
+    },
+    {
+      "title": "Rain gauges shared by fields",
+      "text": "Several gauges each collect rain from a group of fields, grouped differently each time. A field's rain is at most the smallest of the gauges it drains into, since every gauge also catches its neighbours' share.",
+      "breaks": "Rain falls continuously; the sketch counts discrete events and needs non-negative updates for the minimum to stay an upper bound."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "function fnv1a(s: string, seed = 0): number {\n  let h = (2166136261 ^ seed) >>> 0;\n  for (let i = 0; i < s.length; i++) {\n    h ^= s.charCodeAt(i);\n    h = Math.imul(h, 16777619) >>> 0;\n  }\n  return h;\n}\n\nclass CountMinSketch {\n  private rows: Uint32Array[];\n  constructor(private width: number, depth: number) {\n    this.rows = Array.from({ length: depth }, () => new Uint32Array(width));\n  }\n\n  private col(item: string, row: number): number {\n    return fnv1a(item, Math.imul(row + 1, 0x9e3779b9)) % this.width;\n  }\n\n  add(item: string, count = 1): void {\n    this.rows.forEach((r, i) => (r[this.col(item, i)] += count));\n  }\n\n  estimate(item: string): number {\n    let best = Infinity;\n    this.rows.forEach((r, i) => {\n      best = Math.min(best, r[this.col(item, i)]);\n    });\n    return best;\n  }\n}\n\n// epsilon = 0.01, delta = 0.01: w = ceil(e / 0.01), d = ceil(ln 100).\nconst sketch = new CountMinSketch(272, 5);",
+      "check": "const truth = new Map<string, number>();\nconst see = (k: string, n: number) => {\n  sketch.add(k, n);\n  truth.set(k, (truth.get(k) ?? 0) + n);\n};\nsee(\"hot\", 5000);\nfor (let i = 0; i < 3000; i++) see(\"item\" + i, 1 + (i % 4));\nlet total = 0;\nfor (const v of truth.values()) total += v;\nfor (const [k, v] of truth) {\n  const e = sketch.estimate(k);\n  if (e < v) throw new Error(\"undercount for \" + k);\n}\nconst hot = sketch.estimate(\"hot\");\nif (hot > 5000 + 0.01 * total) throw new Error(\"hot error too big \" + hot);\nif (sketch.estimate(\"never-seen\") > 0.01 * total) throw new Error(\"absent\");"
+    },
+    {
+      "language": "python",
+      "code": "import math\n\n\ndef fnv1a(data: bytes, seed: int = 0) -> int:\n    h = 0x811C9DC5 ^ seed\n    for b in data:\n        h ^= b\n        h = (h * 0x01000193) & 0xFFFFFFFF\n    return h\n\n\nclass CountMinSketch:\n    def __init__(self, epsilon: float, delta: float) -> None:\n        self.w = math.ceil(math.e / epsilon)\n        self.d = math.ceil(math.log(1 / delta))\n        self.rows = [[0] * self.w for _ in range(self.d)]\n\n    def _col(self, item: str, row: int) -> int:\n        seed = ((row + 1) * 0x9E3779B9) & 0xFFFFFFFF\n        return fnv1a(item.encode(), seed) % self.w\n\n    def add(self, item: str, count: int = 1) -> None:\n        for i, row in enumerate(self.rows):\n            row[self._col(item, i)] += count\n\n    def estimate(self, item: str) -> int:\n        return min(\n            row[self._col(item, i)] for i, row in enumerate(self.rows)\n        )",
+      "check": "s = CountMinSketch(0.01, 0.01)\nassert (s.w, s.d) == (272, 5)\ntruth = {\"hot\": 5000}\ns.add(\"hot\", 5000)\nfor i in range(3000):\n    s.add(f\"item{i}\", 1 + i % 4)\n    truth[f\"item{i}\"] = 1 + i % 4\ntotal = sum(truth.values())\nassert all(s.estimate(k) >= v for k, v in truth.items())\nassert s.estimate(\"hot\") <= 5000 + 0.01 * total\nassert s.estimate(\"never-seen\") <= 0.01 * total"
+    }
+  ],
+  "specimens": [
+    {
+      "system": "Caffeine (Java cache)",
+      "where": "The W-TinyLFU admission policy keeps access frequencies in FrequencySketch, a count-min sketch of 4-bit counters that are halved periodically."
+    },
+    {
+      "system": "Apache Spark",
+      "where": "DataFrame.stat.countMinSketch(col, eps, confidence, seed) builds an org.apache.spark.util.sketch.CountMinSketch over a column."
+    },
+    {
+      "system": "Redis Stack",
+      "where": "The RedisBloom module provides CMS.INITBYDIM, CMS.INITBYPROB, CMS.INCRBY, CMS.QUERY and CMS.MERGE."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "matrix",
+      "role": "The d by w grid of counters, one row per hash function."
+    },
+    {
+      "id": "unsigned-integer",
+      "role": "Each cell is a counter; 32 bits here, 4 bits in cache admission sketches that decay counts."
+    },
+    {
+      "term": "hash function",
+      "role": "d pairwise-independent functions, one per row, map an item to a column."
+    }
+  ],
+  "operations": [
+    {
+      "name": "add (increment by c)",
+      "time": "O(d)"
+    },
+    {
+      "name": "estimate frequency",
+      "time": "O(d)",
+      "note": "Upper bound; exceeds the true count by more than epsilon N with probability at most delta."
+    },
+    {
+      "name": "merge two sketches",
+      "time": "O(d w)",
+      "note": "Cell-wise sum; both need the same dimensions and hash functions."
+    }
+  ],
+  "space": "O(d w) = O((1 / epsilon) ln(1 / delta)) counters, independent of the number of distinct items",
+  "advantages": [
+    "Fixed memory set by epsilon and delta, not by the number of distinct items: 272 by 5 counters for 1% error at 99% confidence.",
+    "Never underestimates when updates are non-negative, so a 'below threshold' answer is exact.",
+    "Two sketches with the same dimensions and hashes merge by cell-wise addition, so partitions of a stream can be counted in parallel."
+  ],
+  "disadvantages": [
+    "The error bound is epsilon times the stream total, so items much rarer than epsilon N get estimates dominated by noise.",
+    "With deletions (negative updates) the minimum is no longer an upper bound; the count-median variant is needed.",
+    "Stores no keys: finding the heavy hitters needs a separate heap or candidate list alongside it."
+  ],
+  "often_used_with": [
+    {
+      "id": "binary-heap",
+      "why": "A min-heap of the top k estimated items turns the sketch into a heavy-hitters tracker."
+    },
+    {
+      "id": "lru-cache",
+      "why": "TinyLFU puts a frequency sketch in front of an LRU cache to admit only items seen more often than the one they would evict."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "bloom-filter",
+      "difference": "A Bloom filter answers 'have I seen x' with bits in one shared array; a count-min sketch answers 'how many times' with counters in d separate rows."
+    },
+    {
+      "id": "hyperloglog",
+      "difference": "HyperLogLog estimates how many distinct items a stream has; a count-min sketch estimates how often one given item occurred."
+    },
+    {
+      "id": "multiset",
+      "difference": "A multiset stores every distinct item with its exact count; a count-min sketch stores neither keys nor exact counts, in memory independent of the number of distinct items."
+    }
+  ]
+}

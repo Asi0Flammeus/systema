@@ -1,0 +1,120 @@
+{
+  "id": "dynamic-programming",
+  "name": "Dynamic programming",
+  "aliases": [
+    "DP"
+  ],
+  "family": "design-strategies",
+  "level": "pattern",
+  "tags": [
+    "technique",
+    "strategy"
+  ],
+  "definition": "A strategy for problems whose optimal answer is built from optimal answers to overlapping subproblems: it defines a recurrence over a finite set of subproblem states and computes each state once, storing it, in an order in which every state's dependencies are already known. Bottom-up DP (tabulation) fills a table in that order; top-down DP reaches the same states through memoized recursion.",
+  "diagnosis": "Two properties together: optimal substructure (the answer is a function of subanswers) and overlapping subproblems (the same subanswer is needed many times). Overlap separates it from divide and conquer; weighing every choice per state separates it from greedy.",
+  "choose_when": "A brute-force recursion revisits the same arguments exponentially often while the number of distinct states is polynomial (knapsack capacities, pairs of string prefixes, grid cells).",
+  "analogies": [
+    {
+      "title": "Numbering the steps of a staircase",
+      "text": "Write on each step the number of ways to reach it with strides of one or two. Each number is the sum of the two below it, already written, so the climb is counted once per step instead of once per route.",
+      "breaks": "Stairs form a single line; most DP tables depend on states along two or more dimensions."
+    },
+    {
+      "title": "A road atlas mileage chart",
+      "text": "The chart is filled once from shorter legs and then read whenever a distance is needed, instead of re-measuring the route each time.",
+      "breaks": "An atlas lists every pair of cities; a DP stores only the states its recurrence reaches, often keeping just the last row."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// 0/1 knapsack: best[c] = best value within capacity c using the\n// items seen so far, each at most once.\nfunction knapsack(\n  weights: number[], values: number[], cap: number,\n): number {\n  const best = new Array<number>(cap + 1).fill(0);\n  for (let i = 0; i < weights.length; i++) {\n    // Downwards, so best[c - w] still excludes item i.\n    for (let c = cap; c >= weights[i]; c--) {\n      best[c] = Math.max(best[c], best[c - weights[i]] + values[i]);\n    }\n  }\n  return best[cap];\n}\n\nconst value = knapsack([1, 3, 4, 5], [1, 4, 5, 7], 7); // 9: 3 + 4",
+      "check": "if (value !== 9) throw new Error(\"expected 9, got \" + value);\nfor (let t = 0; t < 30; t++) {\n  const n = 1 + (t % 8);\n  const w = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 6));\n  const v = Array.from({ length: n }, () => Math.floor(Math.random() * 10));\n  let brute = 0;\n  for (let mask = 0; mask < 1 << n; mask++) {\n    let sw = 0;\n    let sv = 0;\n    for (let i = 0; i < n; i++) if (mask & (1 << i)) { sw += w[i]; sv += v[i]; }\n    if (sw <= 10) brute = Math.max(brute, sv);\n  }\n  if (knapsack(w, v, 10) !== brute) throw new Error(\"mismatch\");\n}"
+    },
+    {
+      "language": "python",
+      "code": "def lcs(a: str, b: str) -> str:\n    \"\"\"Longest common subsequence, bottom up.\"\"\"\n    # t[i][j] = length of the LCS of a[:i] and b[:j]\n    t = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]\n    for i in range(1, len(a) + 1):\n        for j in range(1, len(b) + 1):\n            if a[i - 1] == b[j - 1]:\n                t[i][j] = t[i - 1][j - 1] + 1\n            else:\n                t[i][j] = max(t[i - 1][j], t[i][j - 1])\n    out = []\n    i, j = len(a), len(b)\n    while i and j:  # walk back through the recorded choices\n        if a[i - 1] == b[j - 1]:\n            out.append(a[i - 1])\n            i, j = i - 1, j - 1\n        elif t[i - 1][j] >= t[i][j - 1]:\n            i -= 1\n        else:\n            j -= 1\n    return \"\".join(reversed(out))",
+      "check": "def is_subseq(s, t):\n    it = iter(t)\n    return all(ch in it for ch in s)\n\n\nr = lcs(\"ABCBDAB\", \"BDCABA\")\nassert len(r) == 4 and is_subseq(r, \"ABCBDAB\") and is_subseq(r, \"BDCABA\")\nassert lcs(\"\", \"abc\") == \"\" and lcs(\"abc\", \"abc\") == \"abc\"\nassert lcs(\"abc\", \"xyz\") == \"\""
+    }
+  ],
+  "specimens": [
+    {
+      "system": "PostgreSQL",
+      "where": "The planner's standard_join_search builds join orders by dynamic programming over sets of relations, level by level; above geqo_threshold relations (12 by default) the genetic optimizer GEQO takes over."
+    },
+    {
+      "system": "TeX",
+      "where": "The Knuth-Plass line-breaking algorithm chooses the breakpoints of a whole paragraph that minimise total demerits by dynamic programming over feasible breakpoints."
+    }
+  ],
+  "primitives": [
+    {
+      "id": "array",
+      "role": "The table, indexed by subproblem state, that holds each computed answer."
+    },
+    {
+      "id": "memoization",
+      "role": "The top-down form: recursion whose results are cached by argument."
+    },
+    {
+      "term": "term:recurrence relation",
+      "role": "Defines each state's answer from smaller states; it fixes the table's shape and fill order."
+    }
+  ],
+  "operations": [
+    {
+      "name": "0/1 knapsack, n items, capacity W",
+      "time": "O(n W)",
+      "space": "O(W)",
+      "note": "Pseudo-polynomial: polynomial in the value W, exponential in its number of bits."
+    },
+    {
+      "name": "longest common subsequence",
+      "time": "O(m n)",
+      "space": "O(m n)",
+      "note": "O(min(m, n)) space suffices for the length alone."
+    }
+  ],
+  "advantages": [
+    "Turns exponential brute force into time proportional to states times choices per state.",
+    "The bottom-up form has no recursion depth limit and can keep only the rows still needed (rolling arrays).",
+    "The table records which choice won at each state, so the optimal solution itself can be reconstructed, not just its value."
+  ],
+  "disadvantages": [
+    "Requires finding a state that captures everything future choices depend on; when that state is a subset, as in the traveling salesman DP, it stays exponential (O(2^n n^2)).",
+    "Pseudo-polynomial when the state includes a numeric value: knapsack with W = 10^9 is infeasible.",
+    "Bottom-up DP computes every state in the table, including states no path to the answer needs."
+  ],
+  "often_used_with": [
+    {
+      "id": "memoization",
+      "why": "Top-down DP is recursion plus memoization."
+    },
+    {
+      "id": "levenshtein-distance",
+      "why": "Edit distance is the classic DP over pairs of prefixes."
+    },
+    {
+      "id": "bellman-ford",
+      "why": "Bellman-Ford is a DP over the number of edges allowed in a path."
+    },
+    {
+      "id": "topological-sort",
+      "why": "On a DAG, visiting states in topological order is exactly the fill order a DP needs."
+    }
+  ],
+  "confused_with": [
+    {
+      "id": "memoization",
+      "difference": "Memoization is a caching mechanism for a function; dynamic programming is the strategy of solving through a recurrence over overlapping states, carried out top down with memoization or bottom up with no cache wrapper at all."
+    },
+    {
+      "id": "divide-and-conquer",
+      "difference": "Divide and conquer splits into disjoint subproblems and stores nothing; dynamic programming exists because its subproblems overlap and their answers are reused."
+    },
+    {
+      "id": "greedy",
+      "difference": "Greedy commits to the one locally best choice per step; dynamic programming evaluates every choice for every state and keeps the best."
+    }
+  ]
+}
