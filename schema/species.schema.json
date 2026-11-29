@@ -107,6 +107,19 @@
         ]
       }
     },
+    "fulfilled_by": {
+      "type": "array",
+      "description": "Abstract types only: the concrete structures that fulfil this contract, each with how. A layout is not what a contract is built from, so it goes here and not in primitives.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "role"],
+        "properties": {
+          "id": { "$ref": "#/$defs/slug" },
+          "role": { "type": "string", "minLength": 5, "maxLength": 200 }
+        }
+      }
+    },
     "operations": {
       "type": "array",
       "description": "Core operations with their cost. May be empty for patterns where complexity does not apply.",

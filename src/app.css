@@ -383,7 +383,7 @@ button { cursor: pointer; }
 
 .open-notice { margin-top: var(--s4); padding: var(--s3) var(--s4); border: 1.5px dashed var(--ink-soft); border-radius: var(--r-large); max-width: 72ch; }
 .open-notice h2 { font: 400 var(--t1)/1.2 var(--display); margin-bottom: var(--s1); }
-.kinds { margin-top: var(--s4); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); }
+.kinds { margin-top: var(--s4); display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--s2); }
 .kind { border: 1.5px dashed var(--ink-soft); border-radius: var(--r-large); padding: var(--s3); font-size: 0.875rem; line-height: 1.4; }
 .kind h3 { font: 400 var(--t1)/1.2 var(--display); }
 .kind .provisional { display: inline-block; font-size: var(--t-1); font-style: italic; color: var(--ink-soft); margin-bottom: var(--s1); }
@@ -448,6 +448,7 @@ button { cursor: pointer; }
   .chainstrip li:has(a[aria-current="step"]) { flex: 0 0 auto; }
   .ring { padding: 0 var(--s1) var(--s1); }
   .ring-made { flex-basis: 100%; }
+  .ring-links { margin-left: 0; }
   .keyclass { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: no-preference) {

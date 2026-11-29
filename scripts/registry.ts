@@ -47,6 +47,7 @@ export type Species = {
   bit_layout?: { width_bits: number; width_note?: string; fields: { name: string; bits: number; meaning: string }[]; example: { value: string; bits: string; note?: string } };
   advantages: string[];
   disadvantages: string[];
+  fulfilled_by?: Link[];
   often_used_with: Link[];
   confused_with: Link[];
   doubt?: string;
@@ -144,7 +145,7 @@ function check(value: unknown, schema: Schema, root: Schema, path: string, out: 
 
 const DASHES = /[\u2013\u2014]/;
 const ATOMS_CLASS = "atoms";
-const LINK_FIELDS = ["primitives", "often_used_with", "confused_with"] as const;
+const LINK_FIELDS = ["primitives", "fulfilled_by", "often_used_with", "confused_with"] as const;
 
 export function loadRegistry(): Registry {
   const errors: string[] = [];
@@ -274,7 +275,8 @@ export function loadRegistry(): Registry {
   for (const entry of species) {
     for (const field of LINK_FIELDS) {
       const seen = new Set<string>();
-      for (const link of entry[field]) {
+      if (field === "fulfilled_by" && entry.fulfilled_by && entry.level !== "abstract") errors.push(`${entry.id}: fulfilled_by is for abstract types only`);
+      for (const link of entry[field] ?? []) {
         if (!link.id) continue;
         linkCount++;
         let problem = "";
@@ -285,20 +287,25 @@ export function loadRegistry(): Registry {
           brokenLinks++;
           errors.push(`broken link: ${entry.id}.${field} ${problem}`);
         }
+        if (field === "fulfilled_by" && link.id && byId.has(link.id) && byId.get(link.id)?.level !== "concrete") {
+          errors.push(`${entry.id}.fulfilled_by: "${link.id}" is not a concrete structure`);
+        }
         if (seen.has(link.id)) errors.push(`${entry.id}.${field}: "${link.id}" listed twice`);
         seen.add(link.id);
       }
     }
   }
 
-  // Every data species is built, through its primitives, from at least one atom.
+  // Every data species rests on at least one atom: through what it is built from (primitives) or, for a contract,
+  // through a layout that fulfils it (fulfilled_by).
   const reachesAtom = new Set<string>();
   const rooted = (id: string, trail: Set<string>): boolean => {
     if (reachesAtom.has(id)) return true;
     const entry = byId.get(id);
     if (!entry || trail.has(id)) return false;
     trail.add(id);
-    const result = entry.level === "primitive" || entry.primitives.some((link) => link.id !== undefined && rooted(link.id, trail));
+    const below = [...entry.primitives, ...(entry.fulfilled_by ?? [])];
+    const result = entry.level === "primitive" || below.some((link) => link.id !== undefined && rooted(link.id, trail));
     trail.delete(id);
     if (result) reachesAtom.add(id); // a "no" found inside a cycle is not final, so only "yes" is remembered
     return result;

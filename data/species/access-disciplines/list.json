@@ -1,0 +1,66 @@
+{
+  "id": "list",
+  "name": "List",
+  "aliases": ["sequence", "ordered collection"],
+  "family": "access-disciplines",
+  "level": "abstract",
+  "definition": "An abstract ordered collection in which every element has a position (0, 1, 2, ...), duplicates are allowed, and you may read, insert or remove at any position. The contract fixes that order is kept and positions shift on insert and remove; it says nothing about how the elements are stored.",
+  "diagnosis": "Position is the address and any position is open. Restricting access to one end gives a stack, to opposite ends a queue; dropping order and duplicates gives a set.",
+  "choose_when": "The order of the elements is part of the information (steps, lines, rows in display order) and you need to reach or change elements anywhere, not only at the ends.",
+  "analogies": [
+    {
+      "title": "A numbered guest list",
+      "text": "Each guest has a line number. Adding a name in the middle pushes every later name down by one, and crossing one out pulls them up; 'the third guest' always means whoever is on line 3 now.",
+      "breaks": "On paper, inserting in the middle means rewriting the page. Whether that is costly in code depends on the layout behind the list, which the contract leaves open."
+    },
+    {
+      "title": "A train of wagons",
+      "text": "Wagons are in a fixed order from the locomotive back, the same cargo can appear twice, and a wagon can be coupled in or taken out anywhere along the train.",
+      "breaks": "Reaching wagon 40 means walking past 39 others, which is true of a linked list but not of an array-backed list."
+    }
+  ],
+  "implementations": [
+    {
+      "language": "typescript",
+      "code": "// The contract, with no layout behind it.\ninterface List<T> {\n  readonly length: number;\n  get(index: number): T;\n  set(index: number, value: T): void;\n  insert(index: number, value: T): void;\n  remove(index: number): T;\n}\n\n// One layout that fulfils it: a dynamic array.\nclass ArrayList<T> implements List<T> {\n  private items: T[] = [];\n\n  get length(): number {\n    return this.items.length;\n  }\n\n  get(index: number): T {\n    this.check(index, this.items.length - 1);\n    return this.items[index];\n  }\n\n  set(index: number, value: T): void {\n    this.check(index, this.items.length - 1);\n    this.items[index] = value;\n  }\n\n  insert(index: number, value: T): void {\n    this.check(index, this.items.length); // the end is a valid slot\n    this.items.splice(index, 0, value);\n  }\n\n  remove(index: number): T {\n    this.check(index, this.items.length - 1);\n    return this.items.splice(index, 1)[0];\n  }\n\n  private check(index: number, max: number): void {\n    if (!Number.isInteger(index) || index < 0 || index > max) {\n      throw new RangeError(`index ${index} out of range`);\n    }\n  }\n}",
+      "check": "const l: List<string> = new ArrayList<string>();\nl.insert(0, 'b'); l.insert(0, 'a'); l.insert(2, 'd'); l.insert(2, 'c');\nif (l.length !== 4 || l.get(2) !== 'c') throw new Error('insert order');\nif (l.remove(1) !== 'b' || l.get(1) !== 'c') throw new Error('remove shifts');\nl.set(0, 'z');\nif (l.get(0) !== 'z') throw new Error('set');\nlet threw = false;\ntry { l.get(3); } catch { threw = true; }\nif (!threw) throw new Error('out of range must throw');",
+      "note": "A linked list would fulfil the same interface with O(n) get and O(1) insert next to a known node."
+    },
+    {
+      "language": "python",
+      "code": "from collections.abc import MutableSequence\n\n# Python names the contract MutableSequence. The built-in list is one\n# layout that fulfils it (a dynamic array of references).\nsteps: MutableSequence[str] = [\"boil water\", \"pour\"]\nsteps.insert(1, \"add tea\")   # positions after index 1 shift right\nsecond = steps[1]            # \"add tea\"\nremoved = steps.pop(0)       # \"boil water\"; the rest shift left\n\n\n# Any class that supplies these five methods is a list by contract;\n# the mixin derives append, extend, index, reverse and the rest.\nclass Journal(MutableSequence[str]):\n    def __init__(self) -> None:\n        self._lines: list[str] = []\n\n    def __getitem__(self, i):\n        return self._lines[i]\n\n    def __setitem__(self, i, value) -> None:\n        self._lines[i] = value\n\n    def __delitem__(self, i) -> None:\n        del self._lines[i]\n\n    def __len__(self) -> int:\n        return len(self._lines)\n\n    def insert(self, i: int, value: str) -> None:\n        self._lines.insert(i, value)",
+      "check": "assert second == \"add tea\" and removed == \"boil water\"\nassert list(steps) == [\"add tea\", \"pour\"]\nj = Journal()\nj.append(\"a\"); j.append(\"c\"); j.insert(1, \"b\")\nassert list(j) == [\"a\", \"b\", \"c\"] and j.index(\"c\") == 2\nj.reverse()\nassert list(j) == [\"c\", \"b\", \"a\"]\nassert isinstance([], MutableSequence)"
+    }
+  ],
+  "specimens": [
+    { "system": "Java", "where": "java.util.List is the interface; ArrayList (dynamic array) and LinkedList (doubly linked list) are two layouts behind it." },
+    { "system": "Python", "where": "collections.abc.MutableSequence is the contract; the built-in list, collections.deque and array.array all satisfy it." },
+    { "system": "C++", "where": "The sequence container requirements of the standard library, met by std::vector, std::deque and std::list." }
+  ],
+  "primitives": [
+    { "id": "unsigned-integer", "role": "A position is a count from 0, so an index is an unsigned integer." }
+  ],
+  "operations": [
+    { "name": "get or set at index", "time": "O(1) or O(n)", "note": "O(1) on an array layout, O(n) on a linked layout." },
+    { "name": "insert or remove at index", "time": "O(n)", "note": "Array: shifts the tail. Linked: walks to the position, then O(1)." },
+    { "name": "append at the end", "time": "O(1)", "note": "Amortized on a dynamic array; O(1) on a linked list that keeps a tail reference." }
+  ],
+  "advantages": [
+    "Keeps the order you gave it, and allows duplicates, so it can represent any finite sequence as is.",
+    "Code written against the contract works unchanged when the layout behind it is swapped (array, linked list, rope)."
+  ],
+  "disadvantages": [
+    "The contract promises no cost: get(i) may be O(1) or O(n), so code that is fast on one layout can be quadratic on another.",
+    "Finding an element by value is a linear scan; when lookup by value or key dominates, a set or a map is the right contract.",
+    "Positions are unstable: an insert or remove renumbers everything after it, so a stored index can silently point at another element."
+  ],
+  "often_used_with": [
+    { "id": "dynamic-array", "why": "The default layout behind a list in most languages (Python list, Java ArrayList, JavaScript Array)." },
+    { "id": "iterator", "why": "Walking a list through an iterator costs O(n) in total on every layout, where a loop over get(i) costs O(n^2) on a linked one." }
+  ],
+  "confused_with": [
+    { "id": "array", "difference": "An array is a layout: a fixed-length contiguous block. A list is a contract; an array is one way to store it, and 'list' in Python or 'Array' in JavaScript are in fact dynamic arrays behind a list contract." },
+    { "id": "singly-linked-list", "difference": "A linked list is a layout that fulfils the list contract. 'List' alone names the contract, not the chain of nodes." },
+    { "id": "set", "difference": "A set has no positions and no duplicates; it answers 'is x in here', a list answers 'what is at position i'." }
+  ]
+}

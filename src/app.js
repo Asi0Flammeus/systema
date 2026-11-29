@@ -17,13 +17,19 @@
     }
   }
   const speciesOf = (kingdomId) => registry.species.filter((entry) => placement.get(entry.id).kingdom.id === kingdomId);
-  const usedBy = new Map(); // species id -> species built from it (the way up the chain)
-  for (const entry of registry.species) {
-    for (const link of entry.primitives) {
+  // The registry stores each link once, pointing down. The way up is derived here, so the two cannot disagree.
+  const usedBy = new Map(); // species id -> species built from it
+  const fulfils = new Map(); // concrete structure id -> contracts it fulfils
+  function addReverse(index, links, entry) {
+    for (const link of links ?? []) {
       if (!link.id) continue;
-      if (!usedBy.has(link.id)) usedBy.set(link.id, []);
-      usedBy.get(link.id).push(entry);
+      if (!index.has(link.id)) index.set(link.id, []);
+      index.get(link.id).push(entry);
     }
+  }
+  for (const entry of registry.species) {
+    addReverse(usedBy, entry.primitives, entry);
+    addReverse(fulfils, entry.fulfilled_by, entry);
   }
 
   // ---------- Reader state (never part of the registry) ----------
@@ -67,12 +73,14 @@
     const haystack = [entry.name, entry.id.replace(/-/g, " "), entry.level, ...entry.aliases, ...(entry.tags ?? [])].join("\n").toLowerCase();
     return query.split(/\s+/).every((word) => haystack.includes(word));
   }
+  // view.level may also name a provisional level (its page is open); that one holds no species and filters nothing.
+  const filtersByLevel = () => levelById.get(view.level)?.status === "populated";
   function matches(entry) {
-    if (view.level !== "all" && entry.level !== view.level) return false;
+    if (filtersByLevel() && entry.level !== view.level) return false;
     if (view.unknownOnly && known.has(entry.id)) return false;
     return matchesQuery(entry);
   }
-  const isFiltering = () => view.query.trim() !== "" || view.level !== "all" || view.unknownOnly;
+  const isFiltering = () => view.query.trim() !== "" || filtersByLevel() || view.unknownOnly;
 
   // ---------- Tabs ----------
   function renderTabs() {
@@ -127,10 +135,10 @@
     if (!shown) {
       html += '<p class="tree-empty">No species here matches.';
       for (const other of taxonomy.kingdoms) {
-        const n = other.id === kingdom.id ? 0 : speciesOf(other.id).filter(matchesQuery).length;
+        const n = other.id === kingdom.id || view.query.trim() === "" ? 0 : speciesOf(other.id).filter(matchesQuery).length;
         if (n) html += ` <a href="#/${other.id}">${n} in ${escapeHtml(tabLabels[other.id])}</a>.`;
       }
-      if (view.level !== "all" || view.unknownOnly) html += ' <button type="button" class="plain-button" data-clear-filters>Clear the filters</button>';
+      if (filtersByLevel() || view.unknownOnly) html += ' <button type="button" class="plain-button" data-clear-filters>Clear the filters</button>';
       html += "</p>";
     }
     for (const level of kingdomLevels) {
@@ -256,9 +264,13 @@
     }
     html += `<h3 class="sub">Where it lives</h3><ul class="specimens">${entry.specimens.map((specimen) => `<li><b>${escapeHtml(specimen.system)}.</b> ${escapeHtml(specimen.where)}</li>`).join("")}</ul></section>`;
 
-    if (entry.primitives.length) html += `<section class="section"><h2>Built from <span class="dir">down the chain</span></h2>${linkList(entry.primitives, "role")}</section>`;
+    const refList = (entries) => `<p class="reflist">${entries.map((other) => refLink(other.id)).join("")}</p>`;
+    const contracts = fulfils.get(entry.id) ?? [];
     const above = usedBy.get(entry.id) ?? [];
-    if (above.length) html += `<section class="section"><h2>Used by <span class="dir">up the chain</span></h2><p class="reflist">${above.map((other) => refLink(other.id)).join("")}</p></section>`;
+    if (contracts.length) html += `<section class="section"><h2>Fulfils <span class="dir">down the chain: the contracts this layout keeps</span></h2>${refList(contracts)}</section>`;
+    if (entry.primitives.length) html += `<section class="section"><h2>Built from <span class="dir">down the chain</span></h2>${linkList(entry.primitives, "role")}</section>`;
+    if (entry.fulfilled_by?.length) html += `<section class="section"><h2>Fulfilled by <span class="dir">up the chain: layouts that keep this contract</span></h2>${linkList(entry.fulfilled_by, "role")}</section>`;
+    if (above.length) html += `<section class="section"><h2>Used by <span class="dir">up the chain</span></h2>${refList(above)}</section>`;
 
     html += `<section class="section"><h2>Advantages and disadvantages</h2><div class="tradeoffs"><div class="plus"><h3>For</h3><ul>${entry.advantages.map((point) => `<li>${escapeHtml(point)}</li>`).join("")}</ul></div><div class="minus"><h3>Against</h3><ul>${entry.disadvantages.map((point) => `<li>${escapeHtml(point)}</li>`).join("")}</ul></div></div></section>`;
 
