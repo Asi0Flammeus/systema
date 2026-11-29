@@ -35,6 +35,12 @@ Every species card answers the same questions:
 
 Atoms also show their bit layout.
 
+The app reads the registry four ways: the Chain (the levels), the Data and Code trees with the full card of each
+species, and the Index, a numbered list of every species with a one-screen page per entry. On an Index page, swipe,
+the arrow keys or the two keys under the screen move to the previous or next entry, the kingdom, level and
+"Not yet known" filters and the search narrow the list, and "Full details" opens the full card and comes back to the
+same entry. A wide screen shows the list and the page side by side; a narrow one shows one at a time.
+
 ## Use it
 
 Requires [Bun](https://bun.sh) and, for the snippet checks, Python 3.

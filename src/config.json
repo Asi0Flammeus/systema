@@ -4,6 +4,7 @@
   "tabs": {
     "chain": "Chain",
     "data": "Data",
-    "code": "Code"
+    "code": "Code",
+    "index": "Index"
   }
 }

@@ -154,7 +154,9 @@ comparison, a closure). `{ term, role }` names it without creating a dangling li
 (Bun for TypeScript, CPython for Python). TypeScript types are stripped, not type-checked.
 
 **No registry numbers.** A number computed from tree order would change whenever a species is inserted. The id is
-the stable name.
+the stable name. The Index view of the app does show a number on each entry ("No. 042"): it is the position in tree
+order, computed when the page loads, and it is display only. It is never stored, and links and saved reader state
+keep using the id.
 
 **Reader state is separate from the registry.** "Known" marks live in the browser (`localStorage`, key
 `systema.reader.v1`, exportable as JSON), keyed by species id. They are never written into `data/`.

@@ -51,8 +51,9 @@
     }
   }
 
-  // page: "chain" | kingdom id. level: filter, or the provisional level shown in the card pane.
-  const view = { page: "chain", species: null, level: "all", query: "", unknownOnly: false };
+  // page: "chain" | kingdom id | "index". level: filter, or the provisional level shown in the card pane.
+  // fromIndex: the full card was opened from the index, so its way back leads there.
+  const view = { page: "chain", species: null, level: "all", query: "", unknownOnly: false, fromIndex: false };
   const closedTaxa = new Set();
 
   const treePane = document.getElementById("tree-pane");
@@ -60,6 +61,9 @@
   const tabsNav = document.getElementById("tabs");
   const searchInput = document.getElementById("search");
   const treeToggle = document.getElementById("tree-toggle");
+  const dexList = document.getElementById("dex-list");
+  const dexPage = document.getElementById("dex-page");
+  const dexControls = document.getElementById("dex-controls");
 
   const HTML_ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
   const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (char) => HTML_ESCAPES[char]);
@@ -92,6 +96,8 @@
       const count = searching ? all.filter(matchesQuery).length : all.length;
       html += `<a class="tab" data-kingdom="${kingdom.id}" href="#/${kingdom.id}"${current(kingdom.id)}>${escapeHtml(tabLabels[kingdom.id])} <span class="count">${count}</span></a>`;
     }
+    const indexed = searching ? order.filter(matchesQuery).length : order.length;
+    html += `<a class="tab" href="#/index"${current("index")}>${escapeHtml(tabLabels.index)} <span class="count">${indexed}</span></a>`;
     tabsNav.innerHTML = html;
   }
 
@@ -220,12 +226,13 @@
     const level = levelById.get(entry.level);
     const isKnown = known.has(entry.id);
     let html = `<div class="card" data-species-card="${entry.id}">`;
-    html += `<a class="back" href="#/${kingdom.id}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${escapeHtml(tabLabels[kingdom.id])}</a>`;
+    const back = view.fromIndex ? { href: `#/index/${entry.id}`, label: "Back to the index", cls: " from-index" } : { href: `#/${kingdom.id}`, label: tabLabels[kingdom.id], cls: "" };
+    html += `<a class="back${back.cls}" href="${back.href}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${escapeHtml(back.label)}</a>`;
     html += chainStrip(entry);
     html += `<p class="lineage"><a href="#/${kingdom.id}">${escapeHtml(kingdom.name)}</a><span class="sep">/</span><span>${escapeHtml(cls.name)}</span><span class="sep">/</span><span>${escapeHtml(family.name)}</span></p>`;
     html += `<header class="card-head"><div class="names"><h1>${escapeHtml(entry.name)}</h1>`;
     if (entry.aliases.length) html += `<p class="aliases">Also called ${entry.aliases.map(escapeHtml).join(", ")}</p>`;
-    html += `</div><div class="badges"><span class="level-badge">${escapeHtml(level.name)} level</span>`;
+    html += `</div><div class="badges"><a class="level-badge" href="#/index/${entry.id}" aria-label="Open entry ${entryNumber(entry)} in the index">No. ${entryNumber(entry)}</a><span class="level-badge">${escapeHtml(level.name)} level</span>`;
     for (const tag of entry.tags ?? []) html += `<button type="button" class="tag" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`;
     html += `<button type="button" class="known-toggle" data-known="${entry.id}" aria-pressed="${isKnown}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">${TICK_PATH}</svg><span>${isKnown ? "Known" : "Mark as known"}</span></button></div></header>`;
 
@@ -342,17 +349,259 @@
     return html;
   }
 
+  // ---------- Index: a numbered list of entries and one data page per entry ----------
+  // The number is the position in tree order. It is derived for display only: never stored, never part of a link.
+  const order = [];
+  for (const kingdom of taxonomy.kingdoms) {
+    for (const cls of kingdom.children) {
+      for (const family of cls.children) {
+        for (const id of family.species) if (speciesById.has(id)) order.push(speciesById.get(id));
+      }
+    }
+  }
+  const numberOf = new Map(order.map((entry, index) => [entry.id, index + 1]));
+  const entryNumber = (entry) => String(numberOf.get(entry.id)).padStart(3, "0");
+  // kingdom and level narrow the index only; "not yet known" and the search are shared with the tree.
+  const dex = { kingdom: "all", level: "all", last: null };
+  const isNarrow = () => window.matchMedia("(max-width: 720px)").matches;
+
+  function dexDeck() {
+    return order.filter((entry) => {
+      if (dex.kingdom !== "all" && placement.get(entry.id).kingdom.id !== dex.kingdom) return false;
+      if (dex.level !== "all" && entry.level !== dex.level) return false;
+      if (view.unknownOnly && known.has(entry.id)) return false;
+      return matchesQuery(entry);
+    });
+  }
+  // The entry on the page: the one in the address, else the last one read, else the head of the list.
+  const dexShown = (deck) => speciesById.get(view.species ?? dex.last) ?? deck[0] ?? null;
+  function dexNeighbour(entry, deck, step) {
+    const number = numberOf.get(entry.id);
+    if (step > 0) return deck.find((other) => numberOf.get(other.id) > number) ?? null;
+    return deck.findLast((other) => numberOf.get(other.id) < number) ?? null;
+  }
+
+  // One mark per level, drawn the same wherever a species is named.
+  const LEVEL_GLYPHS = {
+    primitive: '<rect x="4.5" y="4.5" width="7" height="7" fill="currentColor"/>',
+    abstract: '<circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.3 2"/>',
+    concrete: '<path d="M2.5 5h11v6h-11zM6.2 5v6M9.8 5v6" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+    pattern: '<path d="M2.8 2.8h6.6v6.6H2.8zM6.6 6.6h6.6v6.6H6.6z" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+    algorithm: '<path d="M2.5 12.8h3.7V9h3.7V5.2h3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 3l2.4 2.2L11 7.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
+  };
+  const levelGlyph = (levelId) => `<svg class="glyph" viewBox="0 0 16 16" width="16" height="16" role="img" aria-label="${escapeHtml(levelById.get(levelId).name)} level">${LEVEL_GLYPHS[levelId]}</svg>`;
+
+  // Rung of a stated bound on a six-step ladder (constant, logarithmic, linear, linear times a logarithm,
+  // polynomial, exponential). A reading aid only: the bound itself is always printed beside it.
+  function costRung(time) {
+    let rung = 0;
+    for (const [, inner] of time.matchAll(/O\(((?:[^()]|\([^()]*\))*)\)/g)) {
+      if (/[\w)]\^[a-z]/i.test(inner)) rung = Math.max(rung, 6);
+      else if (/\^\d/.test(inner)) rung = Math.max(rung, 5);
+      else {
+        for (const term of inner.split("+")) {
+          const withoutLog = term.replace(/log\d*\s+\w+|alpha\([^)]*\)/gi, "");
+          const names = (withoutLog.match(/[A-Za-z]+/g) ?? []).filter((name) => name !== "min" && name !== "max");
+          const product = names.filter((name) => name.length === 1).length > 1 && !term.includes("/");
+          if (withoutLog !== term) rung = Math.max(rung, names.length ? 4 : 2);
+          else rung = Math.max(rung, !names.length ? 1 : product ? 5 : 3);
+        }
+      }
+    }
+    return rung;
+  }
+
+  // The specimen is drawn from the entry's own links: the whole, the parts inside it, and what it is a part of.
+  function specimenPart(link) {
+    const target = link.id ? speciesById.get(link.id) : null;
+    if (!target) return `<span class="dex-part is-term">${escapeHtml(link.term ?? link.id)}</span>`;
+    return `<a class="dex-part" data-kingdom="${placement.get(target.id).kingdom.id}" href="#/index/${target.id}">${levelGlyph(target.level)}<span>${escapeHtml(target.name)}</span></a>`;
+  }
+  function specimenRow(label, links, limit = links.length) {
+    const more = links.length - limit;
+    return `<p class="dex-links"><span class="dex-dir">${label}</span>${links.slice(0, limit).map(specimenPart).join("")}${more > 0 ? `<span class="dex-more">and ${more} more</span>` : ""}</p>`;
+  }
+  function specimenBits(layout) {
+    if (layout.width_bits === 0) return '<p class="dex-dir">0 bits: one possible value, so nothing is stored.</p>';
+    const groups = layout.example.bits.split(" ").filter(Boolean);
+    const cells = (group) => [...group].map((bit) => `<i${bit === "1" ? ' class="on"' : ""}></i>`).join("");
+    let html = `<div class="dex-bits" role="img" aria-label="${layout.width_bits} bits: ${escapeHtml(layout.example.bits)}">${groups.map((group) => `<span style="flex-basis:${group.length * 19}px">${cells(group)}</span>`).join("")}</div>`;
+    html += `<p class="dex-bitkey">${layout.fields.map((field) => `<span>${escapeHtml(field.name)} ${field.bits}</span>`).join("")}<b>holds ${escapeHtml(layout.example.value)}</b></p>`;
+    return html;
+  }
+  function renderSpecimen(entry) {
+    const above = (usedBy.get(entry.id) ?? []).map((other) => ({ id: other.id }));
+    const contracts = (fulfils.get(entry.id) ?? []).map((other) => ({ id: other.id }));
+    const layouts = entry.fulfilled_by ?? [];
+    let html = `<figure class="dex-specimen"><figcaption class="visually-hidden">Specimen of ${escapeHtml(entry.name)}: what it is used by, what it is built from.</figcaption>`;
+    if (above.length) html += specimenRow("Used by", above, 3);
+    html += `<div class="dex-whole" data-level="${entry.level}">`;
+    if (entry.bit_layout) html += specimenBits(entry.bit_layout);
+    if (entry.primitives.length) html += specimenRow("Built from", entry.primitives);
+    if (layouts.length) html += specimenRow("Fulfilled by", layouts);
+    if (!entry.bit_layout && !entry.primitives.length && !layouts.length) html += '<p class="dex-dir">No parts on record: it stands on its own.</p>';
+    html += "</div>";
+    if (contracts.length) html += specimenRow("Fulfils", contracts, 3);
+    return html + "</figure>";
+  }
+
+  // Each stat is a count read off the entry: [label, count, unit].
+  function dexStats(entry) {
+    const stats = [];
+    const push = (label, count, one, many = `${one}s`) => stats.push([label, count, count === 1 ? one : many]);
+    if (entry.bit_layout) {
+      push("Width", entry.bit_layout.width_bits, "bit");
+      push("Bit fields", entry.bit_layout.fields.length, "field");
+    }
+    if (entry.fulfilled_by?.length) push("Fulfilled by", entry.fulfilled_by.length, "layout");
+    push("Built from", entry.primitives.length, "part");
+    push("Used by", (usedBy.get(entry.id) ?? []).length, "species", "species");
+    if (fulfils.get(entry.id)?.length) push("Fulfils", fulfils.get(entry.id).length, "contract");
+    if (entry.operations.length) push("Operations", entry.operations.length, "costed", "costed");
+    return stats.slice(0, 4);
+  }
+
+  function renderDexPage(entry, deck, direction) {
+    if (!entry) {
+      return '<div class="dex-entry dex-empty"><h1>No entry matches</h1><p>Loosen the search or the filters to bring entries back.</p><button type="button" class="chip" data-dex-clear>Clear the filters</button></div>';
+    }
+    const { kingdom, cls, family } = placement.get(entry.id);
+    const isKnown = known.has(entry.id);
+    const from = direction > 0 ? " from-next" : direction < 0 ? " from-previous" : "";
+    let html = `<div class="dex-entry${from}">`;
+    html += `<header class="dex-head"><div><p class="dex-no">No. ${entryNumber(entry)}<span class="dex-lineage">${escapeHtml(kingdom.name)} / ${escapeHtml(cls.name)}</span></p><h1>${escapeHtml(entry.name)}</h1></div>`;
+    html += `<button type="button" class="dex-known" data-dex-known="${entry.id}" aria-pressed="${isKnown}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">${TICK_PATH}</svg><span>${isKnown ? "Known" : "Mark as known"}</span></button></header>`;
+    html += `<p class="dex-type"><span class="dex-family">${escapeHtml(family.name)}</span><span class="dex-level">${levelGlyph(entry.level)}${escapeHtml(levelById.get(entry.level).name)}</span></p>`;
+    html += renderSpecimen(entry);
+    html += `<dl class="dex-stats">${dexStats(entry).map(([label, count, word]) => `<div><dt>${label}</dt><dd>${count ? `<b>${count}</b>${word}` : "<b>none</b>"}</dd></div>`).join("")}</dl>`;
+    const firstSentence = entry.definition.match(/^.*?[.!?](?=\s+[A-Z("]|$)/s)?.[0] ?? entry.definition;
+    html += `<p class="dex-definition">${escapeHtml(firstSentence)}</p>`;
+    if (entry.operations.length) {
+      const shownOperations = entry.operations.slice(0, 3);
+      html += '<ul class="dex-costs">';
+      for (const operation of shownOperations) {
+        const rung = costRung(operation.time);
+        const ladder = rung ? `<span class="dex-ladder" aria-hidden="true">${"<i class=\"on\"></i>".repeat(rung)}${"<i></i>".repeat(6 - rung)}</span>` : "";
+        html += `<li><span class="dex-op">${escapeHtml(operation.name)}</span>${ladder}<code>${escapeHtml(operation.time)}</code></li>`;
+      }
+      html += "</ul>";
+    }
+    if (deck.length !== order.length) {
+      const position = deck.indexOf(entry);
+      html += `<p class="dex-position">${position < 0 ? "Outside the current selection" : `${position + 1} of ${deck.length} in this selection`}</p>`;
+    }
+    return html + "</div>";
+  }
+
+  function renderDexList(deck, shown) {
+    const chip = (label, pressed, attrs) => `<button type="button" class="chip" aria-pressed="${pressed}" ${attrs}>${escapeHtml(label)}</button>`;
+    let html = '<div class="dex-filters" role="group" aria-label="Narrow the index">';
+    html += chip("All", dex.kingdom === "all", 'data-dex-kingdom="all"');
+    for (const kingdom of taxonomy.kingdoms) html += chip(tabLabels[kingdom.id], dex.kingdom === kingdom.id, `data-dex-kingdom="${kingdom.id}"`);
+    html += chip("Not yet known", view.unknownOnly, "data-dex-unknown");
+    html += `<span class="dex-count">${deck.length === order.length ? `${order.length} entries` : `${deck.length} of ${order.length}`}</span>`;
+    if (dex.kingdom !== "all") {
+      html += '<span class="dex-levels">';
+      html += chip("Every level", dex.level === "all", 'data-dex-level="all"');
+      for (const level of levels) if (level.kingdom === dex.kingdom && level.status === "populated") html += chip(level.name, dex.level === level.id, `data-dex-level="${level.id}"`);
+      html += "</span>";
+    }
+    html += "</div>";
+    if (!deck.length) {
+      html += '<p class="dex-none">No entry matches. <button type="button" class="plain-button" data-dex-clear>Clear the filters</button></p>';
+    } else {
+      html += '<ol class="dex-rows">';
+      for (const entry of deck) {
+        const current = entry === shown ? ' aria-current="true"' : "";
+        html += `<li><a class="dex-row${known.has(entry.id) ? " is-known" : ""}" data-kingdom="${placement.get(entry.id).kingdom.id}" data-entry="${entry.id}" href="#/index/${entry.id}"${current}><span class="no">${entryNumber(entry)}</span>${levelGlyph(entry.level)}<span class="nm">${escapeHtml(entry.name)}</span><span class="lv">${escapeHtml(levelById.get(entry.level).name.toLowerCase())}</span><svg class="mark" viewBox="0 0 16 16" width="14" height="14" role="img" aria-label="known">${TICK_PATH}</svg></a></li>`;
+      }
+      html += "</ol>";
+    }
+    dexList.innerHTML = html;
+  }
+
+  function renderDexControls(entry, deck) {
+    const arrow = (path) => `<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const step = (direction, label, path) => `<button type="button" class="dex-key" data-dex-step="${direction}" aria-label="${label}"${entry && dexNeighbour(entry, deck, direction) ? "" : " disabled"}>${arrow(path)}</button>`;
+    let html = step(-1, "Previous entry", "M10 3L5 8l5 5");
+    html += '<a class="dex-key dex-to-list" href="#/index">List</a>';
+    html += entry ? `<a class="dex-key dex-details" href="#/index/${entry.id}/full">Full details</a>` : '<span class="dex-key dex-details" aria-disabled="true">Full details</span>';
+    html += step(1, "Next entry", "M6 3l5 5-5 5");
+    dexControls.innerHTML = html;
+  }
+
+  // list: false keeps the list and its scroll position, and only moves the current row.
+  function renderDex({ list, direction = 0 }) {
+    const deck = dexDeck();
+    const shown = dexShown(deck);
+    document.body.dataset.kingdom = shown ? placement.get(shown.id).kingdom.id : "chain";
+    document.body.classList.toggle("dex-lit", Boolean(shown && known.has(shown.id)));
+    if (list) renderDexList(deck, shown);
+    else {
+      dexList.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+      if (shown) dexList.querySelector(`[data-entry="${shown.id}"]`)?.setAttribute("aria-current", "true");
+    }
+    dexPage.innerHTML = renderDexPage(shown, deck, direction);
+    dexPage.scrollTop = 0;
+    renderDexControls(shown, deck);
+    dexList.querySelector('[aria-current="true"]')?.scrollIntoView({ block: list ? "center" : "nearest" });
+    document.title = `${view.species && shown ? `${shown.name} | ` : ""}${tabLabels.index} | ${registry.title}`;
+  }
+
+  // Moving between entries replaces the address instead of stacking it: back leaves the page for the list.
+  function dexOpen(id, direction) {
+    history.replaceState(history.state, "", `#/index/${id}`);
+    view.species = id;
+    dex.last = id;
+    document.body.dataset.view = "dex-page";
+    renderDex({ list: false, direction });
+  }
+  function dexStep(direction) {
+    const deck = dexDeck();
+    const shown = dexShown(deck);
+    const target = shown ? dexNeighbour(shown, deck, direction) : null;
+    if (target) dexOpen(target.id, direction);
+  }
+  // After the selection changed: an entry it no longer holds gives way to the head of the list.
+  function dexRefilter() {
+    const deck = dexDeck();
+    const shown = dexShown(deck);
+    if (shown && !deck.includes(shown)) {
+      dex.last = null;
+      if (view.species) {
+        view.species = null;
+        history.replaceState(null, "", "#/index");
+      }
+    }
+    render({ resetScroll: false });
+  }
+
   // ---------- Routing ----------
   // #/chain | #/<kingdom> | #/<kingdom>/<species> | #/<kingdom>/level/<level>
+  // #/index | #/index/<species> | #/index/<species>/full (the full card, with its way back to the index)
   function readRoute() {
     const [, first, second, third] = location.hash.split("/");
-    if (!kingdomById.has(first)) return { page: "chain", species: null, level: "all" };
-    if (second === "level" && levelById.get(third)?.kingdom === first) return { page: first, species: null, level: third };
-    if (second && speciesById.has(second)) return { page: placement.get(second).kingdom.id, species: second, level: null };
-    return { page: first, species: null, level: "all" };
+    if (first === "index") {
+      const species = speciesById.has(second) ? second : null;
+      if (species && third === "full") return { page: placement.get(species).kingdom.id, species, level: null, fromIndex: true };
+      return { page: "index", species, level: null, fromIndex: false };
+    }
+    if (!kingdomById.has(first)) return { page: "chain", species: null, level: "all", fromIndex: false };
+    if (second === "level" && levelById.get(third)?.kingdom === first) return { page: first, species: null, level: third, fromIndex: false };
+    if (second && speciesById.has(second)) return { page: placement.get(second).kingdom.id, species: second, level: null, fromIndex: false };
+    return { page: first, species: null, level: "all", fromIndex: false };
   }
 
   function render({ resetScroll }) {
+    if (view.page === "index") {
+      document.body.dataset.view = view.species ? "dex-page" : "dex-list";
+      renderTabs();
+      treePane.innerHTML = "";
+      cardPane.innerHTML = "";
+      renderDex({ list: true });
+      return;
+    }
+    document.body.classList.remove("dex-lit");
     const kingdom = kingdomById.get(view.page);
     const provisional = levelById.get(view.level)?.status === "provisional" ? levelById.get(view.level) : null;
     const entry = view.species ? speciesById.get(view.species) : null;
@@ -378,6 +627,8 @@
     else if (route.page !== view.page || levelById.get(view.level)?.status === "provisional") view.level = "all";
     view.page = route.page;
     view.species = route.species;
+    view.fromIndex = route.fromIndex;
+    if (route.species && (route.page === "index" || route.fromIndex)) dex.last = route.species;
     render({ resetScroll: true });
   }
 
@@ -387,6 +638,11 @@
   function applySearch() {
     view.query = searchInput.value;
     const searching = view.query.trim() !== "";
+    if (view.page === "index") {
+      if (searching && view.species && isNarrow()) location.hash = "#/index"; // one pane: searching returns to the list
+      else dexRefilter();
+      return;
+    }
     if (searching && view.page === "chain") {
       location.hash = `#/${taxonomy.kingdoms[0].id}`; // the chain has no list: search lands in the first kingdom
       return;
@@ -476,6 +732,108 @@
         renderTree();
       }
     }
+  });
+
+  // ---------- Index events ----------
+  function dexClearFilters() {
+    dex.kingdom = "all";
+    dex.level = "all";
+    view.unknownOnly = false;
+    view.query = "";
+    searchInput.value = "";
+  }
+  dexList.addEventListener("click", (event) => {
+    const row = event.target.closest(".dex-row");
+    if (row) {
+      event.preventDefault();
+      if (isNarrow()) {
+        // One pane: the page is a step forward. The step remembers that the list is right behind it.
+        history.pushState({ listBehind: true }, "", `#/index/${row.dataset.entry}`);
+        onRoute();
+      } else dexOpen(row.dataset.entry, 0); // two panes: the page follows the list without stacking history
+      return;
+    }
+    const button = event.target.closest("button");
+    if (!button) return;
+    let refocus = null;
+    if (button.dataset.dexKingdom) {
+      dex.kingdom = button.dataset.dexKingdom;
+      dex.level = "all";
+      refocus = `[data-dex-kingdom="${dex.kingdom}"]`;
+    } else if (button.dataset.dexLevel) {
+      dex.level = button.dataset.dexLevel;
+      refocus = `[data-dex-level="${dex.level}"]`;
+    } else if ("dexUnknown" in button.dataset) {
+      view.unknownOnly = !view.unknownOnly;
+      refocus = "[data-dex-unknown]";
+    } else if ("dexClear" in button.dataset) {
+      dexClearFilters();
+      refocus = '[data-dex-kingdom="all"]';
+    } else return;
+    dexRefilter();
+    dexList.querySelector(refocus)?.focus({ preventScroll: true });
+  });
+  dexPage.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    if ("dexClear" in button.dataset) {
+      dexClearFilters();
+      dexRefilter();
+    } else if (button.dataset.dexKnown) {
+      const id = button.dataset.dexKnown;
+      if (known.has(id)) known.delete(id);
+      else known.add(id);
+      persist();
+      const isKnown = known.has(id);
+      dex.last = id; // the entry stays on the page even when "not yet known" drops it from the list
+      if (view.unknownOnly) renderDex({ list: true });
+      else {
+        button.setAttribute("aria-pressed", String(isKnown));
+        button.querySelector("span").textContent = isKnown ? "Known" : "Mark as known";
+        dexList.querySelector(`[data-entry="${id}"]`)?.classList.toggle("is-known", isKnown);
+        document.body.classList.toggle("dex-lit", isKnown);
+      }
+      dexPage.querySelector("[data-dex-known]")?.focus({ preventScroll: true });
+    }
+  });
+  dexControls.addEventListener("click", (event) => {
+    const key = event.target.closest(".dex-key");
+    if (!key) return;
+    if (key.dataset.dexStep) {
+      const direction = Number(key.dataset.dexStep);
+      dexStep(direction);
+      dexControls.querySelector(`[data-dex-step="${direction}"]`)?.focus({ preventScroll: true });
+    } else if (key.classList.contains("dex-to-list")) {
+      event.preventDefault();
+      if (history.state?.listBehind) history.back();
+      else {
+        view.species = null;
+        history.replaceState(null, "", "#/index");
+        render({ resetScroll: false });
+      }
+    }
+  });
+  // A sideways swipe on the page turns to the neighbouring entry; a vertical one still scrolls.
+  let swipeStart = null;
+  dexPage.addEventListener("touchstart", (event) => {
+    swipeStart = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+  }, { passive: true });
+  dexPage.addEventListener("touchend", (event) => {
+    if (!swipeStart) return;
+    const dx = event.changedTouches[0].clientX - swipeStart.x;
+    const dy = event.changedTouches[0].clientY - swipeStart.y;
+    swipeStart = null;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) dexStep(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  document.addEventListener("keydown", (event) => {
+    if (view.page !== "index" || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.target.closest("input, textarea, select")) return;
+    if (isNarrow() && !view.species) return; // the list alone: the arrows scroll it
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (step) {
+      event.preventDefault();
+      dexStep(step);
+    } else if (event.key === "Escape" && view.species) dexControls.querySelector(".dex-to-list").click();
   });
 
   treeToggle.addEventListener("click", () => {
