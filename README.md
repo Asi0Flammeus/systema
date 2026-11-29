@@ -4,7 +4,8 @@ A registry of programming concepts, classified the way Linnaeus classified livin
 algorithms and code patterns, each with one name, one definition and a place in a tree. The point is a shared,
 precise vocabulary: when two people say "priority queue" or "adapter", they should mean the same thing.
 
-It is a static web app (one HTML file, no server) built from plain JSON files.
+It is a static web app (one HTML page, no server) built from plain JSON files. It can be installed like an app and
+then reads fully offline.
 
 ## What is in it
 
@@ -36,10 +37,12 @@ Every species card answers the same questions:
 Atoms also show their bit layout.
 
 The app reads the registry four ways: the Chain (the levels), the Data and Code trees with the full card of each
-species, and the Index, a numbered list of every species with a one-screen page per entry. On an Index page, swipe,
-the arrow keys or the two keys under the screen move to the previous or next entry, the kingdom, level and
-"Not yet known" filters and the search narrow the list, and "Full details" opens the full card and comes back to the
-same entry. A wide screen shows the list and the page side by side; a narrow one shows one at a time.
+species, and the Index, a numbered list of every species with a one-screen page per entry. All four are read on the
+same device: two screens joined by a hinge on a wide display, one screen on a narrow one, a shell in the colour of
+the kingdom on the screen (green for Data, red for Code), and a row of keys underneath. On an Index page, swipe, the
+arrow keys or the two arrow keys under the screen move to the previous or next entry, the kingdom, level and
+"Not yet known" filters and the search narrow the list, and "Full details" opens the full card on the same screens,
+where swipe and the keys still move between entries and "Back to page" returns to the entry being read.
 
 ## Use it
 
@@ -48,12 +51,17 @@ Requires [Bun](https://bun.sh) and, for the snippet checks, Python 3.
 ```
 bun scripts/validate.ts          # schema, unique ids, links, placement in the tree, levels, counts
 bun scripts/check-snippets.ts    # run every TypeScript and Python snippet with its hidden check
-bun scripts/build.ts             # validate, then write dist/index.html
+bun scripts/build.ts             # validate, then write dist/ (--out <dir> writes elsewhere)
 bun scripts/serve.ts             # local preview (set PORT to choose the port)
 ```
 
-`dist/index.html` is self-contained (data, styles, script and fonts are inline), so it can be opened from disk or
-dropped on any static host, at any path.
+`dist/` holds `index.html`, which is self-contained (data, styles, script and fonts are inline) and can be opened
+from disk, plus what makes the app installable: `manifest.webmanifest`, the icons (drawn by `scripts/icons.ts`, no
+image file is kept in the repository) and `sw.js`, a service worker that keeps the whole app for offline reading.
+Its cache is named after a hash of the build, so a new build replaces the old one on the next visit. Every address
+is relative: drop the directory on any static host, at any path. Installing needs HTTPS (or localhost).
+
+The `Dockerfile` builds the same site with Bun and leaves it in `/app/dist/client`; nothing runs from the image.
 
 ## Layout
 
@@ -62,8 +70,8 @@ data/taxonomy.json                     the tree: kingdom > class > family, with 
 data/levels.json                       the chain of levels
 data/species/<family>/<species>.json   one file per species
 schema/                                JSON Schemas for the three shapes
-scripts/                               validate, check snippets, build, serve
-src/                                   the app: template, styles, script, title in config.json
+scripts/                               validate, check snippets, draw icons, build, serve
+src/                                   the app: template, styles, script, service worker, title in config.json
 docs/DATA-MODEL.md                     the data model and the reasons behind it
 docs/FLOW.md                           how a species goes from a draft to the published app
 docs/AUTHORING.md                      how to write a species card

@@ -13,7 +13,7 @@ flowchart TD
   C{"check-snippets.ts<br/><i>script</i>"}
   F["fix links and content<br/><i>editor: agent or human</i>"]
   B["build.ts<br/><i>script</i>"]
-  O[("dist/index.html<br/>one self-contained file")]
+  O[("dist/<br/>one self-contained page, manifest, icons, service worker")]
   L["look at it on a wide and a narrow screen<br/><i>editor</i>"]
   G[("git commit")]
   P["publish dist/ on any static host<br/><i>maintainer</i>"]
@@ -49,7 +49,7 @@ flowchart TD
 | `scripts/validate.ts` | script | tree, schemas, all species files | valid registry, or a list of errors | validate |
 | `scripts/check-snippets.ts` | script | every `code` + `check` | pass, or the failing snippet and its stderr | execute |
 | fix | editor | errors | corrected species files | repair |
-| `scripts/build.ts` | script | valid registry + `src/` | `dist/index.html` | bundle |
+| `scripts/build.ts` | script | valid registry + `src/` | `dist/`: `index.html`, manifest, icons, `sw.js` | bundle |
 | look | editor | page in a browser, wide and narrow | accepted build, or a defect | inspect |
 | publish | maintainer | `dist/` | a URL | publish |
 | read | human | URL | a disputed or missing name | judge |
@@ -67,6 +67,6 @@ flowchart TD
 ```
 bun scripts/validate.ts            # schema, ids, links, placement, atoms, counts
 bun scripts/check-snippets.ts      # run every TypeScript and Python snippet with its check
-bun scripts/build.ts               # validate, then write dist/index.html
+bun scripts/build.ts               # validate, then write dist/ (page, manifest, icons, service worker)
 bun scripts/serve.ts               # local preview of dist/ under a sub-path (PORT picks the port)
 ```

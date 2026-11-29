@@ -1,10 +1,16 @@
-// bun scripts/build.ts [--allow-missing]
-// Validates the registry, then writes dist/index.html: one self-contained file (data, styles, script, fonts inline).
+// bun scripts/build.ts [--allow-missing] [--out <dir>]
+// Validates the registry, then writes the app to dist/ (or <dir>): index.html, one self-contained page (data,
+// styles, script, fonts inline), and what makes it installable: manifest.webmanifest, the icons and sw.js.
+// Every address in those files is relative, so the directory works at any path of any static host.
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { drawIcon, ICONS, SHELL } from "./icons";
 import { isPending, loadRegistry, ROOT } from "./registry";
 
 const allowMissing = process.argv.includes("--allow-missing");
+const outFlag = process.argv.indexOf("--out");
+const outDir = resolve(ROOT, outFlag > 0 ? process.argv[outFlag + 1] ?? "dist" : "dist");
 const registry = loadRegistry();
 const blocking = allowMissing ? registry.errors.filter((error) => !isPending(error)) : registry.errors;
 if (blocking.length) {
@@ -53,12 +59,36 @@ const css = src("app.css").replace("{{FONT_ROMAN}}", () => font("IMFeENrm28P.wof
 const html = src("index.html")
   .replaceAll("{{TITLE}}", () => escapeHtml(config.title))
   .replace("{{DESCRIPTION}}", () => escapeHtml(config.description))
+  .replace("{{THEME}}", () => SHELL)
   .replace("{{CSS}}", () => css)
   .replace("{{NOSCRIPT}}", () => noscript)
   .replace("{{DATA}}", () => JSON.stringify(bundle).replace(/</g, "\\u003c"))
   .replace("{{JS}}", () => src("app.js"));
 
-mkdirSync(join(ROOT, "dist"), { recursive: true });
-writeFileSync(join(ROOT, "dist", "index.html"), html);
+// The installed app opens where it is served ("./"), inside the colours of the shell.
+const icon = (name: string, purpose: string) => ({ src: name, sizes: `${ICONS[name].size}x${ICONS[name].size}`, type: "image/png", purpose });
+const manifest = JSON.stringify({
+  name: config.title,
+  short_name: config.title,
+  description: config.description,
+  start_url: "./",
+  scope: "./",
+  display: "standalone",
+  theme_color: SHELL,
+  background_color: SHELL,
+  icons: [icon("icon-192.png", "any"), icon("icon-512.png", "any"), icon("icon-maskable-192.png", "maskable"), icon("icon-maskable-512.png", "maskable")],
+}, null, 2);
+
+// What the service worker keeps: the page under its own address, and everything it links to.
+const files = new Map<string, string | Uint8Array>([["index.html", html], ["manifest.webmanifest", manifest]]);
+for (const [name, shape] of Object.entries(ICONS)) files.set(name, drawIcon(shape.size, shape));
+// Its cache is named after a hash of those files: any change in a build is a new version.
+const hash = createHash("sha256");
+for (const [name, content] of files) hash.update(name).update(content);
+const kept = [...files.keys()].map((name) => (name === "index.html" ? "./" : name));
+files.set("sw.js", src("sw.js").replace("{{VERSION}}", () => hash.digest("hex").slice(0, 12)).replace("{{FILES}}", () => JSON.stringify(kept)));
+
+mkdirSync(outDir, { recursive: true });
+for (const [name, content] of files) writeFileSync(join(outDir, name), content);
 const counts = Object.entries(registry.counts).map(([kingdom, count]) => `${kingdom} ${count}`).join(", ");
-console.log(`dist/index.html written: ${(html.length / 1024).toFixed(0)} KiB, species: ${counts}`);
+console.log(`${outDir}: ${files.size} files, index.html ${(html.length / 1024).toFixed(0)} KiB, species: ${counts}`);

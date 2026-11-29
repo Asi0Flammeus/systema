@@ -52,7 +52,7 @@
   }
 
   // page: "chain" | kingdom id | "index". level: filter, or the provisional level shown in the card pane.
-  // fromIndex: the full card was opened from the index, so its way back leads there.
+  // fromIndex: the full card was opened from the index, so it stays in the index and its way back leads to the page.
   const view = { page: "chain", species: null, level: "all", query: "", unknownOnly: false, fromIndex: false };
   const closedTaxa = new Set();
 
@@ -60,7 +60,8 @@
   const cardPane = document.getElementById("card-pane");
   const tabsNav = document.getElementById("tabs");
   const searchInput = document.getElementById("search");
-  const treeToggle = document.getElementById("tree-toggle");
+  const leadPane = document.getElementById("lead-pane");
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
   const dexList = document.getElementById("dex-list");
   const dexPage = document.getElementById("dex-page");
   const dexControls = document.getElementById("dex-controls");
@@ -89,7 +90,8 @@
   // ---------- Tabs ----------
   function renderTabs() {
     const searching = view.query.trim() !== "";
-    const current = (page) => (page === view.page ? ' aria-current="page"' : "");
+    const shownPage = view.fromIndex ? "index" : view.page;
+    const current = (page) => (page === shownPage ? ' aria-current="page"' : "");
     let html = `<a class="tab" data-kingdom="chain" href="#/chain"${current("chain")}>${escapeHtml(tabLabels.chain)}</a>`;
     for (const kingdom of taxonomy.kingdoms) {
       const all = speciesOf(kingdom.id);
@@ -187,7 +189,9 @@
     const target = speciesById.get(id);
     if (!target) return `<span class="term">${escapeHtml(id)}</span>`;
     const kingdomId = placement.get(id).kingdom.id;
-    return `<a class="ref" data-kingdom="${kingdomId}" href="#/${kingdomId}/${id}">${escapeHtml(target.name)}</a>`;
+    // A card opened from the index keeps its links in the index, so following one does not leave it.
+    const href = view.fromIndex ? `#/index/${id}/full` : `#/${kingdomId}/${id}`;
+    return `<a class="ref" data-kingdom="${kingdomId}" href="${href}">${escapeHtml(target.name)}</a>`;
   }
   function linkList(links, textKey) {
     const items = links.map((link) => `<li>${link.id ? refLink(link.id) : `<span class="term">${escapeHtml(link.term)}</span>`}${escapeHtml(link[textKey])}</li>`);
@@ -221,20 +225,21 @@
     return html + "</section>";
   }
 
-  function renderCard(entry) {
+  // The full card in two halves: the lead says what the species is and what it costs, the rest shows it at work and
+  // among its neighbours. Two screens show one half each; a single screen shows one after the other.
+  function renderCard(entry, direction = 0) {
     const { kingdom, cls, family } = placement.get(entry.id);
     const level = levelById.get(entry.level);
     const isKnown = known.has(entry.id);
-    let html = `<div class="card" data-species-card="${entry.id}">`;
-    const back = view.fromIndex ? { href: `#/index/${entry.id}`, label: "Back to the index", cls: " from-index" } : { href: `#/${kingdom.id}`, label: tabLabels[kingdom.id], cls: "" };
-    html += `<a class="back${back.cls}" href="${back.href}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>${escapeHtml(back.label)}</a>`;
-    html += chainStrip(entry);
-    html += `<p class="lineage"><a href="#/${kingdom.id}">${escapeHtml(kingdom.name)}</a><span class="sep">/</span><span>${escapeHtml(cls.name)}</span><span class="sep">/</span><span>${escapeHtml(family.name)}</span></p>`;
-    html += `<header class="card-head"><div class="names"><h1>${escapeHtml(entry.name)}</h1>`;
+    const from = direction > 0 ? " from-next" : direction < 0 ? " from-previous" : "";
+    let html = `<div class="card card-lead${from}" data-species-card="${entry.id}">`;
+    html += `<header class="dex-head"><div><p class="dex-no">No. ${entryNumber(entry)}<span class="dex-lineage">${escapeHtml(kingdom.name)} / ${escapeHtml(cls.name)}</span></p><h1>${escapeHtml(entry.name)}</h1>`;
     if (entry.aliases.length) html += `<p class="aliases">Also called ${entry.aliases.map(escapeHtml).join(", ")}</p>`;
-    html += `</div><div class="badges"><a class="level-badge" href="#/index/${entry.id}" aria-label="Open entry ${entryNumber(entry)} in the index">No. ${entryNumber(entry)}</a><span class="level-badge">${escapeHtml(level.name)} level</span>`;
+    html += `</div><button type="button" class="dex-known" data-known="${entry.id}" aria-pressed="${isKnown}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">${TICK_PATH}</svg><span>${isKnown ? "Known" : "Mark as known"}</span></button></header>`;
+    html += `<p class="dex-type"><span class="dex-family">${escapeHtml(family.name)}</span><span class="dex-level">${levelGlyph(entry.level)}${escapeHtml(level.name)}</span>`;
     for (const tag of entry.tags ?? []) html += `<button type="button" class="tag" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`;
-    html += `<button type="button" class="known-toggle" data-known="${entry.id}" aria-pressed="${isKnown}"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">${TICK_PATH}</svg><span>${isKnown ? "Known" : "Mark as known"}</span></button></div></header>`;
+    html += "</p>";
+    html += chainStrip(entry);
 
     html += `<p class="definition">${escapeHtml(entry.definition)}</p>`;
     if (entry.doubt) html += `<p class="doubt"><b>Unverified.</b> ${escapeHtml(entry.doubt)}</p>`;
@@ -255,7 +260,9 @@
       if (entry.space) html += `<p class="costs-space">Space of the whole: <code>${escapeHtml(entry.space)}</code></p>`;
       html += "</section>";
     }
+    const lead = html + "</div>";
 
+    html = `<div class="card card-rest${from}">`;
     html += '<section class="section"><h2>Real-world analogies</h2>';
     for (const analogy of entry.analogies) {
       html += `<div class="analogy"><h3>${escapeHtml(analogy.title)}</h3><p>${escapeHtml(analogy.text)}</p>${analogy.breaks ? `<p class="breaks"><b>Where it breaks:</b> ${escapeHtml(analogy.breaks)}</p>` : ""}</div>`;
@@ -283,7 +290,7 @@
 
     if (entry.confused_with.length) html += `<section class="section"><h2>Not to be confused with</h2>${linkList(entry.confused_with, "difference")}</section>`;
     if (entry.often_used_with.length) html += `<section class="section"><h2>Often used with</h2>${linkList(entry.often_used_with, "why")}</section>`;
-    return html + "</div>";
+    return { lead, rest: html + "</div>" };
   }
 
   // ---------- Kingdom overview (the key) ----------
@@ -309,7 +316,7 @@
 
   // ---------- A provisional level (node, graph): definition only ----------
   function renderProvisional(level) {
-    let html = `<div class="overview"><a class="back" href="#/${level.kingdom}">${escapeHtml(tabLabels[level.kingdom])}</a><h1>${escapeHtml(level.plural)}</h1><p class="lede">${escapeHtml(level.definition)}</p>`;
+    let html = `<div class="overview"><h1>${escapeHtml(level.plural)}</h1><p class="lede">${escapeHtml(level.definition)}</p>`;
     html += `<div class="open-notice"><h2>Provisional: no species yet</h2><p>${escapeHtml(level.open_question ?? "This level is defined, but its kinds have not been classified.")}</p></div>`;
     if (level.provisional_kinds) {
       html += '<div class="kinds">';
@@ -324,10 +331,11 @@
   }
 
   // ---------- The chain: seven levels, each a whole of the one below ----------
+  // In three parts, so that two screens can show the nested figure beside the list of levels.
   function renderChain() {
     const countOf = (level) => registry.species.filter((entry) => entry.level === level.id).length;
-    let html = `<div class="chain"><h1>The chain</h1><p class="lede">${escapeHtml(registry.levels.principle)} Data is what travels on an edge of a graph; code is what transforms it, the inside of a node.</p>`;
-    html += `<div class="holon" data-figure="chain" data-figure-label="Seven nested levels, primitive innermost, graph outermost">`;
+    const intro = `<h1>The chain</h1><p class="lede">${escapeHtml(registry.levels.principle)} Data is what travels on an edge of a graph; code is what transforms it, the inside of a node.</p>`;
+    let html = `<div class="holon" data-figure="chain" data-figure-label="Seven nested levels, primitive innermost, graph outermost">`;
     const outerFirst = [...levels].reverse();
     for (const level of outerFirst) {
       const count = countOf(level);
@@ -340,13 +348,13 @@
     html += "</section>".repeat(outerFirst.length);
     const top = levels[levels.length - 1];
     if (top.recursion) html += `<p class="recursion">${LOOP_ICON}<span>${escapeHtml(top.recursion)}</span></p>`;
-    html += "</div>";
-    html += '<h2 class="chain-sub">The seven levels, from part to whole</h2><ol class="levels">';
+    const holon = html + "</div>";
+    html = '<h2 class="chain-sub">The seven levels, from part to whole</h2><ol class="levels">';
     for (const level of levels) {
       html += `<li data-kingdom="${level.kingdom}"><h3>${escapeHtml(level.name)} <span class="lv-meta">${escapeHtml(tabLabels[level.kingdom])}, ${level.status === "populated" ? `${countOf(level)} species` : "provisional"}</span></h3><p>${escapeHtml(level.definition)}</p></li>`;
     }
-    html += '</ol><p class="synthesis">Reading a card: "Built from" goes down the chain to the atoms; "Used by" goes up towards the graph.</p></div>';
-    return html;
+    html += '</ol><p class="synthesis">Reading a card: "Built from" goes down the chain to the atoms; "Used by" goes up towards the graph.</p>';
+    return { intro, holon, levels: html };
   }
 
   // ---------- Index: a numbered list of entries and one data page per entry ----------
@@ -520,14 +528,74 @@
     dexList.innerHTML = html;
   }
 
-  function renderDexControls(entry, deck) {
+  // ---------- Keys: the same row under every view ----------
+  const SECTIONS = ["chain", ...taxonomy.kingdoms.map((kingdom) => kingdom.id), "index"];
+  const inIndex = () => view.page === "index" || view.fromIndex;
+  // The species of the open kingdom that the tree lists, in tree order.
+  const treeDeck = () => order.filter((entry) => placement.get(entry.id).kingdom.id === view.page && matches(entry));
+  // What an arrow key, a sideways swipe or a keyboard arrow leads to: the neighbouring entry when an entry is on
+  // the screen, else the neighbouring view.
+  function stepTarget(direction) {
+    const listAlone = document.body.dataset.view === "dex-list" && isNarrow();
+    if (inIndex() && !listAlone) {
+      const deck = dexDeck();
+      const shown = dexShown(deck);
+      const entry = shown ? dexNeighbour(shown, deck, direction) : null;
+      return entry ? { entry } : null;
+    }
+    if (!inIndex() && view.species) {
+      const entry = dexNeighbour(speciesById.get(view.species), treeDeck(), direction);
+      return entry ? { entry } : null;
+    }
+    const section = SECTIONS[SECTIONS.indexOf(inIndex() ? "index" : view.page) + direction];
+    return section ? { section } : null;
+  }
+  function step(direction) {
+    const target = stepTarget(direction);
+    if (!target) return;
+    if (target.section) location.hash = `#/${target.section}`;
+    else if (view.page === "index") dexOpen(target.entry.id, direction);
+    else {
+      // A full card gives way to its neighbour in place: back still leads to where the card was opened from.
+      const id = target.entry.id;
+      history.replaceState(history.state, "", view.fromIndex ? `#/index/${id}/full` : `#/${view.page}/${id}`);
+      view.species = id;
+      if (view.fromIndex) {
+        view.page = placement.get(id).kingdom.id;
+        dex.last = id;
+      }
+      render({ resetScroll: true, direction });
+    }
+  }
+
+  function renderKeys() {
+    const name = document.body.dataset.view;
     const arrow = (path) => `<svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    const step = (direction, label, path) => `<button type="button" class="dex-key" data-dex-step="${direction}" aria-label="${label}"${entry && dexNeighbour(entry, deck, direction) ? "" : " disabled"}>${arrow(path)}</button>`;
-    let html = step(-1, "Previous entry", "M10 3L5 8l5 5");
-    html += '<a class="dex-key dex-to-list" href="#/index">List</a>';
-    html += entry ? `<a class="dex-key dex-details" href="#/index/${entry.id}/full">Full details</a>` : '<span class="dex-key dex-details" aria-disabled="true">Full details</span>';
-    html += step(1, "Next entry", "M6 3l5 5-5 5");
-    dexControls.innerHTML = html;
+    const targets = { "-1": stepTarget(-1), 1: stepTarget(1) };
+    const betweenViews = Boolean((targets[-1] ?? targets[1])?.section);
+    const stepKey = (direction, path) => {
+      const target = targets[direction];
+      const word = direction < 0 ? "Previous" : "Next";
+      const label = !betweenViews ? `${word} entry` : target ? `${word} view: ${tabLabels[target.section]}` : `${word} view`;
+      return `<button type="button" class="dex-key" data-dex-step="${direction}" aria-label="${escapeHtml(label)}"${target ? "" : " disabled"}>${arrow(path)}</button>`;
+    };
+    const main = (href, label, cls = "", attrs = "") => `<a class="dex-key dex-main${cls}" href="${href}"${attrs}>${escapeHtml(label)}</a>`;
+    let middle;
+    if (name === "full") middle = main(`#/index/${view.species}`, "Back to page", " dex-to-page");
+    else if (name === "card") middle = main(`#/${view.page}`, `Back to ${tabLabels[view.page]}`, " dex-to-kingdom");
+    else if (name === "tree") middle = main("#/index", `${tabLabels[view.page]} in the index`, "", ` data-dex-kingdom="${view.page}"`);
+    else if (name === "chain") middle = main("#/index", "Open the index");
+    else {
+      const shown = dexShown(dexDeck());
+      if (!shown) middle = '<span class="dex-key dex-main dex-details" aria-disabled="true">Full details</span>';
+      else if (name === "dex-list" && isNarrow()) middle = main(`#/index/${shown.id}`, `Open No. ${entryNumber(shown)}`, " dex-open");
+      else middle = '<a class="dex-key dex-to-list" href="#/index">List</a>' + main(`#/index/${shown.id}/full`, "Full details", " dex-details");
+    }
+    dexControls.innerHTML = stepKey(-1, "M10 3L5 8l5 5") + middle + stepKey(1, "M6 3l5 5-5 5");
+  }
+  // The browser's own bar takes the colour of the shell.
+  function paintShell() {
+    themeMeta.content = getComputedStyle(document.body).backgroundColor;
   }
 
   // list: false keeps the list and its scroll position, and only moves the current row.
@@ -543,7 +611,8 @@
     }
     dexPage.innerHTML = renderDexPage(shown, deck, direction);
     dexPage.scrollTop = 0;
-    renderDexControls(shown, deck);
+    renderKeys();
+    paintShell();
     dexList.querySelector('[aria-current="true"]')?.scrollIntoView({ block: list ? "center" : "nearest" });
     document.title = `${view.species && shown ? `${shown.name} | ` : ""}${tabLabels.index} | ${registry.title}`;
   }
@@ -555,12 +624,6 @@
     dex.last = id;
     document.body.dataset.view = "dex-page";
     renderDex({ list: false, direction });
-  }
-  function dexStep(direction) {
-    const deck = dexDeck();
-    const shown = dexShown(deck);
-    const target = shown ? dexNeighbour(shown, deck, direction) : null;
-    if (target) dexOpen(target.id, direction);
   }
   // After the selection changed: an entry it no longer holds gives way to the head of the list.
   function dexRefilter() {
@@ -592,36 +655,65 @@
     return { page: first, species: null, level: "all", fromIndex: false };
   }
 
-  function render({ resetScroll }) {
+  function render({ resetScroll, direction = 0 }) {
     if (view.page === "index") {
       document.body.dataset.view = view.species ? "dex-page" : "dex-list";
       renderTabs();
       treePane.innerHTML = "";
       cardPane.innerHTML = "";
+      leadPane.innerHTML = "";
       renderDex({ list: true });
       return;
     }
-    document.body.classList.remove("dex-lit");
     const kingdom = kingdomById.get(view.page);
     const provisional = levelById.get(view.level)?.status === "provisional" ? levelById.get(view.level) : null;
     const entry = view.species ? speciesById.get(view.species) : null;
     document.body.dataset.kingdom = view.page;
-    document.body.dataset.view = !kingdom ? "chain" : entry || provisional ? "card" : "tree";
+    document.body.dataset.view = !kingdom ? "chain" : view.fromIndex ? "full" : entry || provisional ? "card" : "tree";
+    document.body.classList.toggle("dex-lit", Boolean(entry && known.has(entry.id)));
+    dexList.innerHTML = "";
+    dexPage.innerHTML = "";
     renderTabs();
-    renderTree();
-    if (!kingdom) cardPane.innerHTML = renderChain();
-    else if (entry) cardPane.innerHTML = renderCard(entry);
-    else if (provisional) cardPane.innerHTML = renderProvisional(provisional);
-    else cardPane.innerHTML = renderOverview(kingdom);
+    if (view.fromIndex) treePane.innerHTML = "";
+    else renderTree();
+    // Two screens: the opening half on the left, the rest on the right. One screen: one after the other.
+    const twoScreens = !isNarrow();
+    let lead = "";
+    let main;
+    if (!kingdom) {
+      const chain = renderChain();
+      if (twoScreens) {
+        lead = `<div class="chain">${chain.intro}${chain.levels}</div>`;
+        main = `<div class="chain">${chain.holon}</div>`;
+      } else main = `<div class="chain">${chain.intro}${chain.holon}${chain.levels}</div>`;
+    } else if (entry) {
+      const card = renderCard(entry, direction);
+      if (view.fromIndex && twoScreens) {
+        lead = card.lead;
+        main = card.rest;
+      } else main = card.lead + card.rest;
+    } else if (provisional) main = renderProvisional(provisional);
+    else main = renderOverview(kingdom);
+    leadPane.innerHTML = lead;
+    cardPane.innerHTML = main;
+    renderKeys();
+    paintShell();
     document.title = `${entry ? entry.name : kingdom ? kingdom.name : "The chain"} | ${registry.title}`;
     if (resetScroll) {
       cardPane.scrollTop = 0;
-      treePane.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+      leadPane.scrollTop = 0;
+      treePane.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "center" });
     }
   }
 
   function onRoute() {
     const route = readRoute();
+    // Back from a full card that moved on to other entries lands on the page of the entry last read, not the one
+    // left. Only the page the card was opened from carries the mark, so an address typed or followed is left alone.
+    if (view.fromIndex && history.state?.fullAhead && route.page === "index" && route.species && dex.last && route.species !== dex.last) {
+      route.species = dex.last;
+      history.replaceState(history.state, "", `#/index/${dex.last}`);
+    }
     // A species route keeps the level filter of the tree it was opened from, within the same kingdom.
     if (route.level !== null) view.level = route.level;
     else if (route.page !== view.page || levelById.get(view.level)?.status === "provisional") view.level = "all";
@@ -643,11 +735,15 @@
       else dexRefilter();
       return;
     }
+    if (searching && view.fromIndex) {
+      location.hash = "#/index"; // a card opened from the index: searching returns to its list
+      return;
+    }
     if (searching && view.page === "chain") {
       location.hash = `#/${taxonomy.kingdoms[0].id}`; // the chain has no list: search lands in the first kingdom
       return;
     }
-    if (searching && view.species && window.matchMedia("(max-width: 720px)").matches) {
+    if (searching && view.species && isNarrow()) {
       location.hash = `#/${view.page}`; // one pane: searching returns to the tree
       return;
     }
@@ -703,7 +799,8 @@
     else closedTaxa.add(taxon);
   }, true);
 
-  cardPane.addEventListener("click", (event) => {
+  // A full card may sit on one screen or on both: either screen answers its buttons.
+  function onCardClick(event) {
     const button = event.target.closest("button");
     if (!button) return;
     if (button.dataset.known) {
@@ -714,7 +811,8 @@
       const isKnown = known.has(id);
       button.setAttribute("aria-pressed", String(isKnown));
       button.querySelector("span").textContent = isKnown ? "Known" : "Mark as known";
-      renderTree();
+      document.body.classList.toggle("dex-lit", isKnown);
+      if (!view.fromIndex) renderTree();
     } else if (button.dataset.language) {
       language = button.dataset.language;
       persist();
@@ -726,13 +824,16 @@
       searchInput.value = button.dataset.tag;
       view.query = button.dataset.tag;
       view.level = "all";
-      if (window.matchMedia("(max-width: 720px)").matches) location.hash = `#/${view.page}`;
+      if (view.fromIndex) location.hash = "#/index";
+      else if (isNarrow()) location.hash = `#/${view.page}`;
       else {
         renderTabs();
         renderTree();
       }
     }
-  });
+  }
+  cardPane.addEventListener("click", onCardClick);
+  leadPane.addEventListener("click", onCardClick);
 
   // ---------- Index events ----------
   function dexClearFilters() {
@@ -801,7 +902,7 @@
     if (!key) return;
     if (key.dataset.dexStep) {
       const direction = Number(key.dataset.dexStep);
-      dexStep(direction);
+      step(direction);
       dexControls.querySelector(`[data-dex-step="${direction}"]`)?.focus({ preventScroll: true });
     } else if (key.classList.contains("dex-to-list")) {
       event.preventDefault();
@@ -811,35 +912,71 @@
         history.replaceState(null, "", "#/index");
         render({ resetScroll: false });
       }
+    } else if (key.classList.contains("dex-open")) {
+      event.preventDefault();
+      history.pushState({ listBehind: true }, "", key.getAttribute("href"));
+      onRoute();
+    } else if (key.classList.contains("dex-details")) {
+      if (!key.hasAttribute("href")) return;
+      // The full card is a step forward from the page. Each side remembers the other.
+      event.preventDefault();
+      history.replaceState({ ...history.state, fullAhead: true }, "");
+      history.pushState({ pageBehind: true }, "", key.getAttribute("href"));
+      onRoute();
+    } else if (key.classList.contains("dex-to-page")) {
+      if (!history.state?.pageBehind) return; // opened by its address: the link itself leads to the page
+      event.preventDefault();
+      history.back();
+    } else if (key.dataset.dexKingdom) {
+      dex.kingdom = key.dataset.dexKingdom;
+      dex.level = "all";
     }
   });
-  // A sideways swipe on the page turns to the neighbouring entry; a vertical one still scrolls.
+  // A sideways swipe on an entry, page or full card, turns to its neighbour; a vertical one still scrolls.
   let swipeStart = null;
-  dexPage.addEventListener("touchstart", (event) => {
-    swipeStart = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
-  }, { passive: true });
-  dexPage.addEventListener("touchend", (event) => {
-    if (!swipeStart) return;
-    const dx = event.changedTouches[0].clientX - swipeStart.x;
-    const dy = event.changedTouches[0].clientY - swipeStart.y;
-    swipeStart = null;
-    if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) dexStep(dx < 0 ? 1 : -1);
-  }, { passive: true });
+  for (const screen of [dexPage, cardPane, leadPane]) {
+    screen.addEventListener("touchstart", (event) => {
+      // A snippet wider than the screen scrolls sideways under the finger instead.
+      const snippet = event.target.closest(".code");
+      const scrollsSideways = snippet && snippet.scrollWidth > snippet.clientWidth;
+      swipeStart = event.touches.length === 1 && !scrollsSideways ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    }, { passive: true });
+    screen.addEventListener("touchend", (event) => {
+      if (!swipeStart) return;
+      const dx = event.changedTouches[0].clientX - swipeStart.x;
+      const dy = event.changedTouches[0].clientY - swipeStart.y;
+      swipeStart = null;
+      const direction = dx < 0 ? 1 : -1;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > 1.5 * Math.abs(dy) && stepTarget(direction)?.entry) step(direction);
+    }, { passive: true });
+  }
   document.addEventListener("keydown", (event) => {
-    if (view.page !== "index" || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.target.closest("input, textarea, select")) return;
-    if (isNarrow() && !view.species) return; // the list alone: the arrows scroll it
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-    if (step) {
+    // Up and down turn the page only where an entry fits its screen: a full card scrolls with them.
+    const arrows = view.page === "index" ? { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } : { ArrowRight: 1, ArrowLeft: -1 };
+    const direction = arrows[event.key];
+    if (direction) {
+      if (!stepTarget(direction)?.entry) return; // no entry on the screen: the arrows scroll
       event.preventDefault();
-      dexStep(step);
-    } else if (event.key === "Escape" && view.species) dexControls.querySelector(".dex-to-list").click();
+      step(direction);
+    } else if (event.key === "Escape" && view.species) dexControls.querySelector(".dex-to-page, .dex-to-list, .dex-to-kingdom")?.click();
   });
 
-  treeToggle.addEventListener("click", () => {
-    const collapsed = document.body.classList.toggle("tree-collapsed");
-    treeToggle.setAttribute("aria-expanded", String(!collapsed));
-  });
+  // Folding or unfolding changes how many screens a view has.
+  window.matchMedia("(max-width: 720px)").addEventListener("change", () => render({ resetScroll: false }));
 
   onRoute();
+
+  // Installed or not, the service worker keeps the whole app for offline reading. When a new build takes over
+  // from an older one, the page reloads once to show it; the address and the marks survive that.
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    const replacesOlder = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (replacesOlder) location.reload();
+    });
+    navigator.serviceWorker.register("sw.js").catch(() => {
+      /* refused (private mode, insecure origin): the app still works online */
+    });
+  }
 })();

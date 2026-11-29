@@ -1,0 +1,11 @@
+{
+  "name": "systema",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate": "bun scripts/validate.ts",
+    "check": "bun scripts/check-snippets.ts",
+    "build": "bun scripts/build.ts",
+    "serve": "bun scripts/serve.ts"
+  }
+}
