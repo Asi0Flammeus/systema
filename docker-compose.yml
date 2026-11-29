@@ -1,0 +1,6 @@
+# Builds the static site image (see Dockerfile). The site is in /app/dist/client;
+# nothing needs to run from the image.
+services:
+  app:
+    build:
+      context: .
